@@ -1,8 +1,8 @@
 # OpsGuardian goals
 
-Status: active build contract  
-Source of truth: `/Users/adeebkhan/Downloads/handover.md` v1.0, 2026-11-29  
-Deployment scope: project-owned synthetic sandbox only
+- Status: active build contract
+- Source of truth: the separately supplied project handover (`handover.md`, v1.0, 2026-11-29)
+- Deployment scope: project-owned synthetic sandbox only
 
 ## Product outcome
 

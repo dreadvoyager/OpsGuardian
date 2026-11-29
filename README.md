@@ -1,71 +1,71 @@
 # OpsGuardian
 
-OpsGuardian is an evidence-first, approval-gated incident remediation platform. The current repository implements M0/M1 only: project governance plus an observable checkout foundation with healthy and deliberately faulty synthetic behavior. Incident detection, AI diagnosis, publishing, deployment, and recovery are not yet implemented and must not be inferred from this scaffold.
+OpsGuardian is a sandbox project for incident response, with the goal of taking a service regression from detection through human-approved remediation and verified recovery.
 
-The authoritative specification currently lives at `/Users/adeebkhan/Downloads/handover.md`. Read it with `AGENTS.md`, `GOALS.md`, and `PLANS.md` before changing the system.
+The current milestone (M1) demonstrates the first step. A synthetic checkout service emits request metrics and structured logs. An opt-in fault fixture returns HTTP 500 when a discount is omitted, and Prometheus can alert on a sustained increase in errors. Incident records, diagnosis, patch review, and recovery are planned for later milestones. [Milestone plan](PLANS.md)
 
-## Prerequisites
+## Run the local stack
 
-- Python 3.13.x
-- Docker Engine/Desktop and Docker Compose v2+
-- GNU or BSD Make, Git, and curl
-- Ports 8000, 8002, 8080, and 9090 free for the complete M1 demo
+Install Docker Engine or Docker Desktop with Compose v2, Make, and curl. Ports `8000`, `8080`, and `9090` must be available. Run these commands from the repository root:
 
-Node and Codex CLI are future milestone prerequisites; M1 does not invoke either.
+```sh
+docker compose up --build --wait
+docker compose exec -T api alembic upgrade head
+make smoke
+```
 
-## Local Python verification
+The migration runs inside the API container, where it can reach PostgreSQL on the Compose network. The stack uses local demo credentials and synthetic data.
 
-```bash
+| Service | Local endpoint |
+| --- | --- |
+| Checkout | [API docs](http://localhost:8000/docs) · [Metrics](http://localhost:8000/metrics/) |
+| Control plane | [Liveness](http://localhost:8080/health/live) · [Readiness](http://localhost:8080/health/ready) |
+| Prometheus | [Alerts](http://localhost:9090/alerts) · [Targets](http://localhost:9090/targets) |
+
+## Try the checkout regression
+
+Send a checkout request without a discount. The healthy service returns HTTP 200 and a total of 2,000 cents.
+
+```sh
+curl -si http://localhost:8000/checkout \
+  -H 'Content-Type: application/json' \
+  -d '{"sku":"demo-widget","unit_price_cents":1000,"quantity":2}'
+```
+
+Start the opt-in fault fixture on port `8002`, then send it the same request. Expect HTTP 500.
+
+```sh
+docker compose --profile fault up --build --wait checkout-fault
+curl -si http://localhost:8002/checkout \
+  -H 'Content-Type: application/json' \
+  -d '{"sku":"demo-widget","unit_price_cents":1000,"quantity":2}'
+docker compose logs --tail=20 checkout-fault
+```
+
+Check the [fault fixture metrics](http://localhost:8002/metrics/) for the `5xx` request counter. To see `CheckoutHigh5xxDemo` fire in Prometheus, let it scrape the counter first, then send about five failing requests per second for 20 seconds. The rule requires at least 20 requests in a 15-second window and an error rate above 10% sustained for five seconds. [Alert rule](observability/prometheus/rules.yml)
+
+Stop the stack and preserve its named volumes:
+
+```sh
+docker compose --profile fault down
+```
+
+## Run the development checks
+
+Install Python 3.13 and ripgrep (`rg`), then run:
+
+```sh
 make bootstrap
 make lint
 make test
 make security
 ```
 
-`make bootstrap` creates `.venv` and installs exact direct dependency versions. A fully resolved, hash-locked transitive dependency file remains an explicit M1 release-readiness gap until generated and reviewed from the successful environment.
+`make bootstrap` creates a local virtual environment and installs the development dependencies. GitHub Actions runs these checks, renders the migration SQL, and validates the Compose configuration. [CI workflow](.github/workflows/ci.yml)
 
-## Compose workflow
+## Project documentation
 
-```bash
-cp .env.example .env
-# Replace local placeholder database password before any nonlocal use.
-make up
-make migrate
-make smoke
-```
-
-Endpoints:
-
-- checkout: `http://localhost:8000`
-- control plane health: `http://localhost:8080/health/live`
-- Prometheus: `http://localhost:9090`
-
-The faulty comparison fixture is explicit and sandbox-only:
-
-```bash
-make demo-fault
-curl -sS -X POST http://localhost:8002/checkout \
-  -H 'content-type: application/json' \
-  -d '{"sku":"demo-widget","unit_price_cents":1000,"quantity":1}'
-```
-
-That request is expected to return HTTP 500 and increment the faulty service's 5xx metric. Never enable this mode in a real environment. Shut down without deleting data using `make down`.
-
-## Healthy contract
-
-```bash
-curl -sS -X POST http://localhost:8000/checkout \
-  -H 'content-type: application/json' \
-  -d '{"sku":"demo-widget","unit_price_cents":1000,"quantity":2}'
-```
-
-Expected total is 2000 cents with a zero discount. Valid explicit discounts are preserved; Pydantic rejects invalid prices, quantities, and discount ranges.
-
-## Common failures
-
-- Readiness returns 503: inspect the minimal dependency names/statuses; it intentionally omits credentials and exception details.
-- Docker cannot pull images: obtain network authorization; never substitute unpinned `latest` tags.
-- Database migration fails: verify `DATABASE_URL`, PostgreSQL health, and that the host is `postgres` inside Compose or `localhost` from the host.
-- Port collision: stop the conflicting local service or adjust the host-side Compose mapping; internal service ports and Prometheus targets stay unchanged.
-
-No target performs volume deletion, cloud deployment, Git push, or credential changes.
+- [Goals and acceptance targets](GOALS.md)
+- [Architecture and trust boundaries](docs/architecture/m0-foundation.md)
+- [Threat model](docs/threat-model.md)
+- [Verification results and known gaps](evidence/tests/m1-summary.md)

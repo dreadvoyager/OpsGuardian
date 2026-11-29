@@ -2,7 +2,7 @@
 
 ## Authority and required reading
 
-- The product source of truth is `/Users/adeebkhan/Downloads/handover.md` until a reviewed copy is committed at the repository root.
+- The project handover specification is the product source of truth. Use the separately supplied `handover.md` until a reviewed copy is committed at the repository root.
 - Before implementation, read that specification in full, then read `GOALS.md`, `PLANS.md`, and the relevant ADRs.
 - If repository guidance conflicts with the handover, the handover and the stricter security control win. Record proposed deviations in an ADR; do not silently change the contract.
 
