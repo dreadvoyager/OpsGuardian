@@ -20,4 +20,11 @@ if rg -n --hidden --glob '!.git/**' --glob '!.venv/**' \
   exit 1
 fi
 
+for protected_path in .env .git .venv; do
+  if ! rg --fixed-strings --line-regexp "$protected_path" .dockerignore >/dev/null; then
+    echo "Docker build context does not exclude $protected_path" >&2
+    exit 1
+  fi
+done
+
 echo "M1 baseline security checks passed"

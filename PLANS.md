@@ -15,7 +15,7 @@ State legend: `complete`, `in_progress`, `planned`, `blocked`, `deferred`
 
 ## Milestones
 
-### M0 — Define (`in_progress`)
+### M0 — Define (`complete`)
 
 Dependencies: none.
 
@@ -35,7 +35,7 @@ Acceptance criteria:
 
 Verification: documentation/link checks, secret-pattern scan, repository inventory review.
 
-### M1 — Foundation (`in_progress`)
+### M1 — Foundation (`complete` locally, hosted CI unverified)
 
 Tickets: OG-01, OG-02, OG-03 foundation, OG-04 schema foundation.  
 Dependencies: M0 architecture and safety policy.
@@ -142,3 +142,7 @@ Parallel work is allowed only after contracts stabilize: dashboard after M2 API 
 ## Change log
 
 - 2026-11-29: initialized M0/M1 plan from handover v1.0; no implementation results claimed yet.
+- 2026-11-29: M0 documentation/security baseline completed. M1 lint, tests, coverage,
+  migration SQL generation, Compose validation, security scan, real Compose health smoke,
+  PostgreSQL migration round trip, healthy checkout, fault 5xx metric, structured log, and
+  Prometheus firing alert verified. Hosted GitHub CI and transitive hash lock remain explicit gaps.
