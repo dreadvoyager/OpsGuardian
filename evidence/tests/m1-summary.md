@@ -40,7 +40,7 @@ These are local build identities, not registry-published release provenance.
 
 ## Unverified or incomplete
 
-- Hosted GitHub Actions results were not verified in this local run.
+- [GitHub Actions run 46291587158](https://github.com/dreadvoyager/OpsGuardian/actions/runs/46291587158) failed at `make security` because the runner lacked ripgrep. The workflow now installs ripgrep before that step. Local workflow checks passed, including negative checks for a missing scanner and a scanner error. Hosted verification of the fix is pending.
 - Direct Python dependencies are exact-pinned, but a reviewed hash-locked transitive dependency artifact has not been generated.
 - Dependency/SBOM/container vulnerability scans are not yet executed.
 - M1 does not implement auth, incident detection/deduplication, SSE/dashboard, model calls, patch validation, approvals, publishing, deployment, recovery, rollback, cloud infrastructure, or benchmark claims.
