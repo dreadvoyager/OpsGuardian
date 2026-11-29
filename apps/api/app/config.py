@@ -1,0 +1,25 @@
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=None, extra="ignore")
+
+    app_env: Literal["local", "test", "sandbox", "production"] = "local"
+    demo_mode: bool = False
+    database_url: str = Field(default="", repr=False)
+    redis_url: str = Field(default="", repr=False)
+
+    @model_validator(mode="after")
+    def reject_demo_mode_in_production(self) -> "Settings":
+        if self.app_env == "production" and self.demo_mode:
+            raise ValueError("demo mode is forbidden in production")
+        return self
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

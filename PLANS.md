@@ -1,0 +1,144 @@
+# OpsGuardian implementation plan
+
+Last updated: 2026-11-29  
+Owner: lead implementation agent; human owners and external authorization remain TBD  
+State legend: `complete`, `in_progress`, `planned`, `blocked`, `deferred`
+
+## Global invariants
+
+- One real primary vertical slice stays runnable at each milestone.
+- PostgreSQL is authoritative business state; Redis Streams is transport only.
+- Every state change is allowlisted, version-checked, transactional with immutable timeline/outbox evidence.
+- Model output never decides RBAC, signatures, hashes, thresholds, approvals, release, or recovery.
+- No externally visible success is claimed before authoritative reconciliation.
+- Each milestone exits only after its acceptance commands run and evidence is recorded.
+
+## Milestones
+
+### M0 — Define (`in_progress`)
+
+Dependencies: none.
+
+Deliverables:
+
+- `AGENTS.md`, `GOALS.md`, `PLANS.md` with FR/AT traceability and safety boundaries.
+- ADRs for architecture/trust boundaries and initial platform choices.
+- Architecture and threat-model baselines; prerequisite inventory.
+- Evidence index and model-decision log initialized with honest observed/unverified status.
+
+Acceptance criteria:
+
+- Primary scenario, P0 boundaries, non-goals, ownership unknowns, and approval gates are explicit.
+- M1–M7 dependencies and deliverables map to OG tickets and relevant FR/AT identifiers.
+- Installed prerequisite versions and unavailable prerequisites are recorded from actual commands.
+- Repository contains no credentials or implied production authorization.
+
+Verification: documentation/link checks, secret-pattern scan, repository inventory review.
+
+### M1 — Foundation (`in_progress`)
+
+Tickets: OG-01, OG-02, OG-03 foundation, OG-04 schema foundation.  
+Dependencies: M0 architecture and safety policy.
+
+Deliverables:
+
+- Pinned Python project configuration, Makefile, `.env.example`, `.gitignore`, README.
+- Minimal FastAPI control plane with liveness/readiness and safe dependency reporting.
+- Versioned initial Alembic migration for service/deployment/event/incident/outbox/audit foundations.
+- Instrumented checkout FastAPI service with healthy and authorized deterministic absent-discount fault fixtures.
+- Prometheus scrape/rule configuration, structured JSON logs, Compose services for API, checkout, PostgreSQL, Redis, and Prometheus.
+- Unit/contract tests and baseline CI.
+
+Acceptance criteria:
+
+- Fresh environment can install dependencies and `make test` passes.
+- Healthy missing-discount checkout returns 200 with zero discount; explicit valid discount is preserved; invalid input is rejected.
+- Fault profile produces a real 5xx and sanitized structured exception log.
+- `/metrics` exposes request count, duration, and build info with low-cardinality labels; health/metrics endpoints do not affect business counters.
+- Compose config validates; services use healthchecks and pinned image versions (no `latest`).
+- Initial migration upgrades/downgrades cleanly against the declared schema when integration dependencies are available.
+- CI runs lint, tests, coverage, migration import/compile checks, and Compose config validation.
+
+Evidence: `evidence/tests/m1-*`, `evidence/build/prerequisites.md`, `evidence/security/m1-baseline.md`.
+
+### M2 — Detect and observe (`planned`)
+
+Tickets: OG-04 remainder, OG-05, OG-07. Dependencies: M1 telemetry, schema, Compose.
+
+Deliverables: signed/authenticated alert ingress, canonical event v1, transaction/outbox, dedup detector, incident state machine/API, SSE and minimal incident UI.
+
+Acceptance: AT-01–04; actual fault creates exactly one persisted live incident within measured target; replay/restart does not duplicate it.
+
+### M3 — Diagnose and patch (`planned`)
+
+Tickets: OG-06, OG-08, OG-09. Dependencies: M2 incident/evidence contract.
+
+Deliverables: bounded redaction/provenance evidence bundle, diagnosis schema, fixture runner, real Codex CLI adapter, external sandbox boundary, trusted diff collector and independent validator.
+
+Acceptance: AT-05–08 and AT-19; real Codex primary-scenario diff; referential integrity; red/base-green/patch; forbidden changes and escape attempts blocked.
+
+### M4 — Review and recover (`planned`)
+
+Tickets: OG-10–12. Dependencies: M3 validated immutable proposal.
+
+Deliverables: service-scoped RBAC, hash/version/expiry-bound approvals, idempotent trusted draft-PR publisher, protected CI/release callbacks, verifier, rollback request.
+
+Acceptance: AT-09–15 and AT-17; one PR per logical approval, stale/unauthorized actions blocked, healthy exact artifact resolves, unhealthy/missing data does not, approved rollback verifies.
+
+### M5 — Hardening (`planned`)
+
+Ticket: OG-13. Dependencies: M2–M4 full local slice.
+
+Deliverables: adversarial, restart, resilience, load and security suites; rate/budget limits; degraded-state UX/runbooks.
+
+Acceptance: AT-16, AT-19, core coverage target, no blocking security finding, bounded retries and visible manual fallbacks.
+
+### M6 — Deploy and benchmark (`planned`)
+
+Tickets: OG-14, OG-15. Dependencies: stable M5 slice and explicit cloud/GitHub/budget authorization.
+
+Deliverables: reviewed Terraform sandbox, immutable deployment, restore smoke, labeled fixture benchmark, observed metrics/costs.
+
+Acceptance: AT-18, AT-20, AT-21. If authorization or capability is missing, mark blocked/unverified; never bypass it.
+
+### M7 — Demo and handover (`planned`)
+
+Dependencies: M6 or an honestly disclosed local-only result.
+
+Deliverables: rehearsed reset-to-recovery demo, labeled fallback recording/artifacts, postmortem, runbooks, known limitations, final evidence index.
+
+Acceptance: primary path reproduced from reset; rubric links resolve to real artifacts; failed attempts and P0 gaps remain visible.
+
+## Dependency chain
+
+`M0 -> M1 -> M2 -> M3 -> M4 -> M5 -> M6 -> M7`
+
+Parallel work is allowed only after contracts stabilize: dashboard after M2 API contract; platform and runner after M1 isolation decisions; security review continuously. Shared migrations have one integration owner.
+
+## Requirement traceability
+
+| Capability | Milestone | Requirements | Acceptance tests |
+|---|---|---|---|
+| Service registration/foundation | M1–M2 | FR-01, FR-02 | AT-01, AT-02 |
+| Detect/deduplicate/live view | M2 | FR-03, FR-04, FR-12 | AT-02–04, AT-15 |
+| Evidence/diagnosis | M3 | FR-05, FR-06, FR-13 | AT-05, AT-06, AT-16 |
+| Patch/validation | M3 | FR-07 | AT-07, AT-08, AT-19 |
+| Approval/PR/release | M4 | FR-08, FR-09, FR-14 | AT-09–11, AT-17 |
+| Verify/rollback | M4 | FR-10, FR-11 | AT-12–14 |
+| Hardening/degraded modes | M5 | FR-13, FR-14 | AT-16, AT-17, AT-19 |
+| Benchmark/deployment | M6 | section 4/14 | AT-18, AT-20, AT-21 |
+
+## Open decisions and blockers
+
+| Item | Default | Status / gate |
+|---|---|---|
+| Event duration/team/owners | 24 h, 3–4 people | unconfirmed; does not block local M0/M1 |
+| Cloud/region/budget | Azure sandbox | unconfirmed; blocks M6 apply |
+| GitHub target/protections | separate project-owned repo | unconfirmed; blocks real M4 publisher/release |
+| Runtime model/auth/pricing | installed Codex CLI, eligible model TBD | CLI version observed; live M3 run requires scoped auth/isolation approval |
+| Identity provider | OIDC preferred | unavailable now; seeded sandbox identities may be used only with clear labels |
+| Data retention owner | 7/30/90-day proposed policy | unconfirmed; blocks production readiness, not local synthetic build |
+
+## Change log
+
+- 2026-11-29: initialized M0/M1 plan from handover v1.0; no implementation results claimed yet.

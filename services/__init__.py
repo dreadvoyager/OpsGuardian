@@ -1,0 +1,1 @@
+"""Monitored synthetic service packages."""

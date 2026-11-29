@@ -1,0 +1,55 @@
+SHELL := /bin/sh
+VENV := .venv
+PYTHON := $(VENV)/bin/python
+PIP := $(VENV)/bin/pip
+
+.PHONY: help bootstrap lint test migrate up down smoke demo-healthy demo-fault integration e2e security benchmark evidence
+
+help:
+	@awk 'BEGIN {FS = ":.*## "}; /^[a-zA-Z_-]+:.*## / {printf "%-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+bootstrap: ## Create local virtual environment and install pinned development dependencies
+	python3 -m venv $(VENV)
+	$(PIP) install --upgrade pip==25.2
+	$(PIP) install -e '.[dev]'
+
+lint: ## Run static Python checks and byte-compile source
+	$(VENV)/bin/ruff check .
+	$(VENV)/bin/ruff format --check .
+	$(PYTHON) -m compileall -q apps services
+
+test: ## Run unit/contract tests with core coverage gate
+	$(PYTHON) -m pytest --cov --cov-report=term-missing
+
+migrate: ## Apply database migrations to the configured database
+	$(VENV)/bin/alembic upgrade head
+
+up: ## Start the M1 local stack (healthy checkout only)
+	docker compose up -d --build postgres redis api checkout prometheus
+
+down: ## Stop services without deleting persistent data
+	docker compose down
+
+smoke: ## Check control-plane, checkout, and Prometheus endpoints
+	./scripts/smoke.sh
+
+demo-healthy: ## Start healthy deterministic checkout fixture
+	docker compose up -d --build checkout prometheus
+
+demo-fault: ## Start explicitly labeled faulty fixture alongside healthy service
+	docker compose --profile fault up -d --build checkout-fault prometheus
+
+integration: ## Run integration tests (added as M2 infrastructure becomes active)
+	$(PYTHON) -m pytest -m integration
+
+e2e: ## Run browser/end-to-end workflow (planned M2+)
+	@echo "M1 has no E2E workflow; see PLANS.md M2-M4"; exit 2
+
+security: ## Run baseline repository secret and unsafe-default checks
+	./scripts/security-baseline.sh
+
+benchmark: ## Run labeled incident benchmarks (planned M6)
+	@echo "Benchmark is unavailable before the P0 lifecycle exists"; exit 2
+
+evidence: ## Print the evidence index; evidence generation occurs in verified commands
+	@sed -n '1,240p' evidence/INDEX.md

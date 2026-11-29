@@ -1,0 +1,25 @@
+groups:
+  - name: checkout-demo
+    interval: 2s
+    rules:
+      - alert: CheckoutHigh5xxDemo
+        expr: |
+          (
+            sum by (service, environment) (
+              increase(http_server_requests_total{status_class="5xx"}[15s])
+            )
+            /
+            clamp_min(
+              sum by (service, environment) (increase(http_server_requests_total[15s])),
+              1
+            )
+          ) > 0.10
+          and on (service, environment)
+          sum by (service, environment) (increase(http_server_requests_total[15s])) >= 20
+        for: 5s
+        labels:
+          severity: SEV2
+          profile: accelerated-demo
+          rule_id: high_5xx
+        annotations:
+          summary: "Synthetic checkout 5xx ratio exceeds the demo threshold"

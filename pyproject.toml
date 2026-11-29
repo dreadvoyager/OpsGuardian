@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools==80.9.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "opsguardian"
+version = "0.1.0"
+description = "Evidence-first, approval-gated incident remediation platform"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+  "alembic==1.16.5",
+  "fastapi==0.116.1",
+  "prometheus-client==0.22.1",
+  "psycopg[binary]==3.2.9",
+  "pydantic-settings==2.10.1",
+  "sqlalchemy==2.0.43",
+  "uvicorn[standard]==0.35.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "httpx==0.28.1",
+  "pytest==8.4.1",
+  "pytest-cov==6.2.1",
+  "ruff==0.12.9",
+]
+
+[tool.setuptools.packages.find]
+include = ["apps*", "services*"]
+
+[tool.pytest.ini_options]
+addopts = "-ra --strict-markers --strict-config"
+testpaths = ["apps/api/tests", "services/checkout/tests"]
+
+[tool.coverage.run]
+branch = true
+source = ["apps/api/app", "services/checkout/src"]
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
+skip_covered = true
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "SIM", "RUF"]
+ignore = ["S101"]
+
+[tool.ruff.lint.per-file-ignores]
+"apps/api/migrations/versions/*.py" = ["E501"]
