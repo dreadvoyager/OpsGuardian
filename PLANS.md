@@ -1,8 +1,21 @@
 # OpsGuardian implementation plan
 
-Last updated: 2026-11-29  
-Owner: lead implementation agent; human owners and external authorization remain TBD  
-State legend: `complete`, `in_progress`, `planned`, `blocked`, `deferred`
+- Last updated: 2026-11-30
+- Owner: solo participant
+- State legend: `complete`, `in_progress`, `planned`, `blocked`, `deferred`
+
+## One-month challenge
+
+Build individually and start the new project within the participant's one-month challenge window. The exact dates are pending confirmation. This replaces the handover's illustrative 24-hour team schedule.
+
+| Relative week | Milestones | Lifecycle focus |
+|---|---|---|
+| 1 | M0–M2 | Understand the checkout failure, plan the vertical slice, establish telemetry and durable detection |
+| 2 | M3 | Build evidence collection and bounded patch validation, then test the primary scenario and rejection paths |
+| 3 | M4–M5 | Exercise approvals, recovery, and automated regression checks. Review the changes and record findings |
+| 4 | M6–M7 | Ship a verified release, document reproduction, and capture automation results and submission evidence |
+
+Testing, review, and documentation continue throughout the build. [Eight-stage evidence checklist](evidence/INDEX.md#challenge-lifecycle)
 
 ## Global invariants
 
@@ -35,7 +48,7 @@ Acceptance criteria:
 
 Verification: documentation/link checks, secret-pattern scan, repository inventory review.
 
-### M1 — Foundation (`complete` locally, hosted CI unverified)
+### M1 — Foundation (`complete` locally and in hosted CI)
 
 Tickets: OG-01, OG-02, OG-03 foundation, OG-04 schema foundation.  
 Dependencies: M0 architecture and safety policy.
@@ -105,15 +118,15 @@ Acceptance: AT-18, AT-20, AT-21. If authorization or capability is missing, mark
 
 Dependencies: M6 or an honestly disclosed local-only result.
 
-Deliverables: rehearsed reset-to-recovery demo, labeled fallback recording/artifacts, postmortem, runbooks, known limitations, final evidence index.
+Deliverables: rehearsed reset-to-recovery demo, labeled fallback recording/artifacts, postmortem, runbooks, known limitations, and the final challenge submission.
 
-Acceptance: primary path reproduced from reset; rubric links resolve to real artifacts; failed attempts and P0 gaps remain visible.
+Acceptance: primary path reproduced from reset. Verify the public GitHub repository contains source, commit history, `AGENTS.md`, and tests, with confidential employer code, customer data, and credentials excluded. Submit a Codex evidence pack covering all eight stages, capabilities, and models used, plus a verified live project URL or runnable release with setup instructions tested from a fresh checkout.
 
 ## Dependency chain
 
 `M0 -> M1 -> M2 -> M3 -> M4 -> M5 -> M6 -> M7`
 
-Parallel work is allowed only after contracts stabilize: dashboard after M2 API contract; platform and runner after M1 isolation decisions; security review continuously. Shared migrations have one integration owner.
+The solo participant owns integration and migrations. Dashboard work follows the M2 API contract. Review security throughout the build.
 
 ## Requirement traceability
 
@@ -132,7 +145,7 @@ Parallel work is allowed only after contracts stabilize: dashboard after M2 API 
 
 | Item | Default | Status / gate |
 |---|---|---|
-| Event duration/team/owners | 24 h, 3–4 people | unconfirmed; does not block local M0/M1 |
+| Challenge window | one month, individual build | confirm the participant's actual start and submission dates |
 | Cloud/region/budget | Azure sandbox | unconfirmed; blocks M6 apply |
 | GitHub target/protections | separate project-owned repo | unconfirmed; blocks real M4 publisher/release |
 | Runtime model/auth/pricing | installed Codex CLI, eligible model TBD | CLI version observed; live M3 run requires scoped auth/isolation approval |
@@ -146,3 +159,4 @@ Parallel work is allowed only after contracts stabilize: dashboard after M2 API 
   migration SQL generation, Compose validation, security scan, real Compose health smoke,
   PostgreSQL migration round trip, healthy checkout, fault 5xx metric, structured log, and
   Prometheus firing alert verified. Hosted GitHub CI and transitive hash lock remain explicit gaps.
+- 2026-11-30: aligned the schedule and submission gates with the solo one-month challenge. M1 hosted CI passed on `2c8234b`.
