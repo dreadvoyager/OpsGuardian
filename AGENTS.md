@@ -15,6 +15,7 @@
 - Defect fixes require a regression test. Security and concurrency changes require negative tests.
 - Run relevant format/lint, type, unit, contract, integration, and security checks. Never claim a check ran without actual output.
 - Update `PLANS.md` and evidence after every verified milestone. Mark unavailable or unverified work honestly.
+- Update `README.md` in the same change when implementation adds or changes a documented capability, setup step, endpoint, or demo. Keep its architecture diagram and implementation status aligned with the verified behavior.
 
 ## Safety and trust boundaries
 

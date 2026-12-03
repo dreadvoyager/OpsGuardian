@@ -16,8 +16,8 @@ Only observed results may be marked passing. Target values and planned artifacts
 |---|---|---|
 | Understand | [Problem, scenario, and acceptance targets](../GOALS.md) | Add observed support for the problem from the checkout scenario |
 | Plan | [Milestones, dependencies, and acceptance gates](../PLANS.md) | Record the actual challenge dates and milestone decisions |
-| Build | [M1 foundation and runtime observations](tests/m1-summary.md) | Link the remaining implementation commits and demonstrate the primary workflow |
-| Test | [M1 tests and smoke results](tests/m1-summary.md) | Capture full-loop, replay, and recovery results |
+| Build | [M1 foundation](tests/m1-summary.md), [M2 incident ingestion](tests/m2-ingress.md) | Link the remaining implementation commits and demonstrate the primary workflow |
+| Test | [M1 smoke](tests/m1-summary.md), [M2 replay, restart, and real alert](tests/m2-ingress.md) | Capture full-loop and recovery results |
 | Review | [Trust boundaries and security baseline](../docs/threat-model.md) | Record actual review findings, decisions, and resulting changes |
 | Document | [Setup and demo instructions](../README.md) | Verify final instructions from a fresh checkout |
 | Ship | [Local Compose setup](../README.md#run-the-local-stack) | Verify public repository access and a live URL or tagged runnable release |

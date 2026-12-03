@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="786" viewBox="0 0 720 786" role="img" aria-labelledby="title desc">
+  <title id="title">OpsGuardian incident architecture</title>
+  <desc id="desc">Solid boxes show locally verified components. Dashed boxes show planned components and the recovery feedback loop.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+      <path d="M1 1L7 4L1 7" fill="none" stroke="#526780" stroke-width="1.5"/>
+    </marker>
+    <style>
+      text { font-family: system-ui, sans-serif; fill: #17304c; }
+      .title { font-size: 26px; font-weight: 700; }
+      .name { font-size: 15px; font-weight: 700; }
+      .detail { font-size: 13px; }
+      .legend { font-size: 13px; font-weight: 600; }
+      .live { fill: #e7f2ff; stroke: #467fba; stroke-width: 1.5; }
+      .future { fill: #f3f0ff; stroke: #7661a9; stroke-width: 1.5; stroke-dasharray: 5 4; }
+      .flow { fill: none; stroke: #526780; stroke-width: 1.5; marker-end: url(#arrow); }
+      .pending { stroke-dasharray: 5 4; }
+    </style>
+  </defs>
+  <rect x="1" y="1" width="718" height="784" rx="20" fill="#fbfdff" stroke="#d4dfec"/>
+  <text x="32" y="46" class="title">OpsGuardian incident architecture</text>
+  <rect x="33" y="65" width="16" height="13" rx="3" class="live"/>
+  <text x="57" y="76" class="legend">Verified locally</text>
+  <rect x="177" y="65" width="16" height="13" rx="3" class="future"/>
+  <text x="201" y="76" class="legend">Planned</text>
+
+  <g class="flow">
+    <path d="M350 154V172H140V190"/>
+    <path d="M350 154V190"/>
+    <path class="pending" d="M350 154V172H560V190"/>
+    <path d="M350 244V270"/>
+    <path d="M350 326V351"/>
+    <path class="pending" d="M470 379H496"/>
+    <path class="pending" d="M350 407V437"/>
+    <path class="pending" d="M140 244V260H102V465H167"/>
+    <path class="pending" d="M560 244V260H669V465H533"/>
+    <path class="pending" d="M350 493V520"/>
+    <path class="pending" d="M350 576V603"/>
+    <path class="pending" d="M350 659V686"/>
+    <path class="pending" d="M533 720H680V217H438"/>
+  </g>
+
+  <g text-anchor="middle">
+    <rect x="228" y="98" width="244" height="56" rx="10" class="live"/>
+    <text x="350" y="122" class="name">Checkout service</text>
+    <text x="350" y="141" class="detail">Healthy and faulty sandbox fixtures</text>
+
+    <rect x="53" y="190" width="174" height="54" rx="9" class="live"/>
+    <text x="140" y="213" class="name">Structured logs</text>
+    <text x="140" y="232" class="detail">Local container output</text>
+    <rect x="263" y="190" width="174" height="54" rx="9" class="live"/>
+    <text x="350" y="213" class="name">Prometheus</text>
+    <text x="350" y="232" class="detail">Sustained high-5xx rule</text>
+    <rect x="473" y="190" width="174" height="54" rx="9" class="future"/>
+    <text x="560" y="213" class="name">Deployment evidence</text>
+    <text x="560" y="232" class="detail">Verified revision and digest</text>
+
+    <rect x="230" y="270" width="240" height="56" rx="10" class="live"/>
+    <text x="350" y="294" class="name">Alertmanager → FastAPI</text>
+    <text x="350" y="313" class="detail">Authenticated alert delivery</text>
+    <rect x="230" y="351" width="240" height="56" rx="10" class="live"/>
+    <text x="350" y="375" class="name">PostgreSQL</text>
+    <text x="350" y="394" class="detail">Incident, timeline, audit, outbox</text>
+    <rect x="496" y="351" width="166" height="56" rx="10" class="future"/>
+    <text x="579" y="375" class="name">React dashboard</text>
+    <text x="579" y="394" class="detail">Scoped API and live SSE</text>
+
+    <rect x="167" y="437" width="366" height="56" rx="10" class="future"/>
+    <text x="350" y="461" class="name">Evidence and diagnosis</text>
+    <text x="350" y="480" class="detail">Redis Streams worker correlates Loki, metrics and releases</text>
+    <rect x="167" y="520" width="366" height="56" rx="10" class="future"/>
+    <text x="350" y="544" class="name">Isolated Codex and independent validation</text>
+    <text x="350" y="563" class="detail">Propose a patch and prove the regression test</text>
+    <rect x="167" y="603" width="366" height="56" rx="10" class="future"/>
+    <text x="350" y="627" class="name">Human approval and protected release</text>
+    <text x="350" y="646" class="detail">Draft PR, GitHub Actions checks, separate release approval</text>
+    <rect x="167" y="686" width="366" height="68" rx="10" class="future"/>
+    <text x="350" y="712" class="name">Recovery verification</text>
+    <text x="350" y="731" class="detail">Check deployed version and telemetry</text>
+    <text x="350" y="748" class="detail">Resolve or request separately approved rollback</text>
+  </g>
+</svg>

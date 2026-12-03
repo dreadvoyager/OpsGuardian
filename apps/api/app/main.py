@@ -4,6 +4,7 @@ from fastapi import FastAPI, Response, status
 from pydantic import BaseModel
 from sqlalchemy import create_engine, text
 
+from apps.api.app.alerts import router as alert_router
 from apps.api.app.config import Settings, get_settings
 
 
@@ -35,6 +36,7 @@ def database_is_ready(settings: Settings) -> bool:
 
 def create_app() -> FastAPI:
     application = FastAPI(title="OpsGuardian control plane", version="0.1.0")
+    application.include_router(alert_router)
 
     @application.get("/health/live", response_model=LiveStatus)
     def live() -> LiveStatus:

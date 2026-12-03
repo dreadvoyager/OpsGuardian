@@ -31,6 +31,7 @@ include = ["apps*", "services*"]
 [tool.pytest.ini_options]
 addopts = "-ra --strict-markers --strict-config"
 testpaths = ["apps/api/tests", "services/checkout/tests"]
+markers = ["integration: requires disposable PostgreSQL"]
 
 [tool.coverage.run]
 branch = true

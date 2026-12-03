@@ -1,0 +1,18 @@
+# Opt-in local incident ingestion overlay.
+services:
+  api:
+    environment:
+      ALERT_WEBHOOK_SECRET_FILE: /run/secrets/alert_webhook_secret
+    secrets: [alert_webhook_secret]
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--cluster.listen-address="]
+    volumes:
+      - ./observability/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    secrets: [alert_webhook_secret]
+    networks: [internal]
+
+secrets:
+  alert_webhook_secret:
+    file: ./.local/alert-webhook-token

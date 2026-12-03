@@ -1,7 +1,8 @@
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,6 +13,8 @@ class Settings(BaseSettings):
     demo_mode: bool = False
     database_url: str = Field(default="", repr=False)
     redis_url: str = Field(default="", repr=False)
+    alert_webhook_secret: SecretStr = SecretStr("")
+    alert_webhook_secret_file: Path | None = None
 
     @model_validator(mode="after")
     def reject_demo_mode_in_production(self) -> "Settings":

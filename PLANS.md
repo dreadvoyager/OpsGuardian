@@ -1,6 +1,6 @@
 # OpsGuardian implementation plan
 
-- Last updated: 2026-11-30
+- Last updated: 2026-12-03
 - Owner: solo participant
 - State legend: `complete`, `in_progress`, `planned`, `blocked`, `deferred`
 
@@ -74,13 +74,17 @@ Acceptance criteria:
 
 Evidence: `evidence/tests/m1-*`, `evidence/build/prerequisites.md`, `evidence/security/m1-baseline.md`.
 
-### M2 — Detect and observe (`planned`)
+### M2 — Detect and observe (`in_progress`)
 
 Tickets: OG-04 remainder, OG-05, OG-07. Dependencies: M1 telemetry, schema, Compose.
 
 Deliverables: signed/authenticated alert ingress, canonical event v1, transaction/outbox, dedup detector, incident state machine/API, SSE and minimal incident UI.
 
 Acceptance: AT-01–04; actual fault creates exactly one persisted live incident within measured target; replay/restart does not duplicate it.
+
+The first slice implements sandbox-only Alertmanager ingress, a registered-service check, and atomic PostgreSQL incident, timeline, audit, and outbox writes. Next, add the authorized read API, cursor-based SSE, and the repository-hosted dashboard. The outbox relay and Redis worker remain pending.
+
+Verification: one local checkout fault produced a durable incident about 15 seconds after its test traffic started. Concurrent delivery replay and API restart passed in separate checks. AT-04 and hosted CI on this revision are pending. [M2 ingress evidence](evidence/tests/m2-ingress.md)
 
 ### M3 — Diagnose and patch (`planned`)
 
