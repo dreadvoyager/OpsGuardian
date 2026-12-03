@@ -1,0 +1,19 @@
+{
+  "name": "opsguardian-dashboard",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "test:e2e": "playwright test tests/incident.spec.js --workers=1"
+  },
+  "dependencies": {
+    "react": "19.1.1",
+    "react-dom": "19.1.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.55.1",
+    "@tailwindcss/vite": "4.1.13",
+    "tailwindcss": "4.1.13",
+    "vite": "7.1.7"
+  }
+}

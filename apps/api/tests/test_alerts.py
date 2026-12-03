@@ -112,7 +112,7 @@ def test_persistence_failure_returns_retryable_status(client: TestClient) -> Non
 
 @pytest.mark.integration
 def test_postgres_atomic_ingress_and_concurrent_replays(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     url = os.getenv("M2_TEST_DATABASE_URL")
     if not url:
@@ -189,3 +189,32 @@ def test_postgres_atomic_ingress_and_concurrent_replays(
             "SELECT count(*) FROM outbox WHERE aggregate_id = :id",
         ):
             assert connection.execute(text(query), {"id": incident_id}).scalar_one() == 2
+        first_event_id = connection.execute(
+            text("SELECT min(id) FROM incident_events WHERE incident_id = :id"),
+            {"id": incident_id},
+        ).scalar_one()
+
+    secret = tmp_path / "viewer-token"
+    secret.write_text("v" * 32, encoding="utf-8")
+    monkeypatch.setenv("DASHBOARD_SECRET_FILE", str(secret))
+    monkeypatch.setenv("DASHBOARD_SERVICE", service)
+    auth = ("viewer", "v" * 32)
+    with patch("apps.api.app.incidents.get_settings", side_effect=Settings):
+        response = client.get("/api/v1/incidents?limit=1&state=DETECTED", auth=auth)
+        assert response.status_code == 200
+        assert [item["id"] for item in response.json()["items"]] == [str(incident_id)]
+        path = f"/api/v1/incidents/{incident_id}/timeline"
+        assert client.get(path + "?limit=1", auth=auth).json()["next_cursor"] == 1
+        assert client.get(path + "?cursor=1", auth=auth).json()["items"][0]["seq"] == 2
+        with patch("apps.api.app.incidents.monotonic", side_effect=[0, 31]):
+            response = client.get(
+                "/api/v1/events", auth=auth, headers={"Last-Event-ID": str(first_event_id)}
+            )
+        assert response.status_code == 200
+        assert "incident.updated" in response.text and "incident.detected" not in response.text
+        monkeypatch.setenv("DASHBOARD_SERVICE", "other-unregistered-service")
+        assert client.get(path, auth=auth).status_code == 404
+        assert client.get("/api/v1/incidents", auth=auth).json()["items"] == []
+        with patch("apps.api.app.incidents.monotonic", side_effect=[0, 31]):
+            response = client.get("/api/v1/events", auth=auth)
+        assert "event: incident" not in response.text

@@ -39,11 +39,11 @@ demo-healthy: ## Start healthy deterministic checkout fixture
 demo-fault: ## Start explicitly labeled faulty fixture alongside healthy service
 	docker compose --profile fault up -d --build checkout-fault prometheus
 
-integration: ## Run integration tests (added as M2 infrastructure becomes active)
+integration: ## Run the PostgreSQL integration suite with M2_TEST_DATABASE_URL
 	$(PYTHON) -m pytest -m integration
 
-e2e: ## Run browser/end-to-end workflow (planned M2+)
-	@echo "M1 has no E2E workflow; see PLANS.md M2-M4"; exit 2
+e2e: ## Run the live dashboard browser test against a clean, seeded demo stack
+	npm --prefix apps/web run test:e2e
 
 security: ## Run baseline repository secret and unsafe-default checks
 	./scripts/security-baseline.sh

@@ -74,7 +74,7 @@ Acceptance criteria:
 
 Evidence: `evidence/tests/m1-*`, `evidence/build/prerequisites.md`, `evidence/security/m1-baseline.md`.
 
-### M2 — Detect and observe (`in_progress`)
+### M2 — Detect and observe (`complete` locally)
 
 Tickets: OG-04 remainder, OG-05, OG-07. Dependencies: M1 telemetry, schema, Compose.
 
@@ -82,9 +82,9 @@ Deliverables: signed/authenticated alert ingress, canonical event v1, transactio
 
 Acceptance: AT-01–04; actual fault creates exactly one persisted live incident within measured target; replay/restart does not duplicate it.
 
-The first slice implements sandbox-only Alertmanager ingress, a registered-service check, and atomic PostgreSQL incident, timeline, audit, and outbox writes. Next, add the authorized read API, cursor-based SSE, and the repository-hosted dashboard. The outbox relay and Redis worker remain pending.
+Implemented sandbox-only Alertmanager ingress, a registered-service check, atomic PostgreSQL incident, timeline, audit, and outbox writes, and an outbox relay to Redis Streams. The same-origin React dashboard uses a service-scoped read API and resumable SSE. The downstream Redis consumer and shared-environment identity follow with M3 and M4 respectively.
 
-Verification: one local checkout fault produced a durable incident about 15 seconds after its test traffic started. Concurrent delivery replay and API restart passed in separate checks. AT-04 and hosted CI on this revision are pending. [M2 ingress evidence](evidence/tests/m2-ingress.md)
+Verification: AT-01–04 have local evidence. One browser run showed a real checkout fault as exactly one incident about 16 seconds after fault traffic began. Concurrent replay, API restart, cross-service access restrictions, and SSE resume passed. Hosted CI on this revision is pending. [M2 ingress evidence](evidence/tests/m2-ingress.md) · [M2 dashboard evidence](evidence/tests/m2-dashboard.md)
 
 ### M3 — Diagnose and patch (`planned`)
 

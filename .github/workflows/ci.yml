@@ -31,6 +31,8 @@ jobs:
           cache: pip
       - run: make bootstrap
       - run: make lint
+      - run: npm --prefix apps/web ci --no-audit --no-fund
+      - run: npm --prefix apps/web run build
       - run: make test
         env:
           M2_TEST_DATABASE_URL: postgresql+psycopg://postgres:ci-local-synthetic@127.0.0.1:${{ job.services.postgres.ports[5432] }}/opsguardian_m2_test

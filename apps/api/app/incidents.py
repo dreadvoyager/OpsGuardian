@@ -1,0 +1,251 @@
+"""Read-only service-scoped dashboard API for the local demo."""
+
+import asyncio
+import json
+from collections.abc import AsyncIterator
+from datetime import datetime
+from pathlib import Path
+from secrets import compare_digest
+from time import monotonic
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from pydantic import BaseModel
+from sqlalchemy import Engine, RowMapping, text
+from sqlalchemy.exc import SQLAlchemyError
+from starlette.concurrency import run_in_threadpool
+
+from apps.api.app.alerts import alert_engine
+from apps.api.app.config import get_settings
+
+router = APIRouter()
+dashboard_dist = Path(__file__).resolve().parents[2] / "web" / "dist"
+basic_auth = HTTPBasic(auto_error=False, realm="OpsGuardian local demo")
+MAX_CURSOR = 2**63 - 1
+
+
+class Incident(BaseModel):
+    id: UUID
+    service_id: UUID
+    service: str
+    environment: str
+    rule_id: str
+    state: str
+    state_version: int
+    severity: str
+    opened_at: datetime
+    last_seen_at: datetime
+    occurrences: int
+
+
+class IncidentPage(BaseModel):
+    items: list[Incident]
+    next_cursor: UUID | None
+
+
+class TimelineEvent(BaseModel):
+    id: int
+    incident_id: UUID
+    seq: int
+    event_type: str
+    occurred_at: datetime
+    summary: str
+
+
+class TimelinePage(BaseModel):
+    items: list[TimelineEvent]
+    next_cursor: int | None
+
+
+def require_viewer(
+    credentials: Annotated[HTTPBasicCredentials | None, Depends(basic_auth)],
+) -> str:
+    settings = get_settings()
+    if not settings.demo_mode or settings.app_env not in {"local", "test"}:
+        raise HTTPException(404)
+    if settings.dashboard_secret_file is None:
+        raise HTTPException(404)
+    try:
+        token = settings.dashboard_secret_file.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError):
+        raise HTTPException(503, "Dashboard credentials unavailable") from None
+    if len(token) < 32:
+        raise HTTPException(503, "Dashboard credentials unavailable")
+    if (
+        credentials is None
+        or not compare_digest(credentials.username.encode(), b"viewer")
+        or not compare_digest(credentials.password.encode(), token.encode())
+    ):
+        raise HTTPException(
+            401,
+            "Dashboard authentication required",
+            {"WWW-Authenticate": 'Basic realm="OpsGuardian local demo"'},
+        )
+    return settings.dashboard_service
+
+
+Viewer = Annotated[str, Depends(require_viewer)]
+PageLimit = Annotated[int, Query(ge=1, le=100)]
+Cursor = Annotated[int, Query(ge=0, le=MAX_CURSOR)]
+
+
+def viewer_engine() -> Engine:
+    url = get_settings().database_url
+    if not url:
+        raise HTTPException(503, "Incident store unavailable")
+    return alert_engine(url)
+
+
+def read_rows(query: str, **parameters: object) -> list[RowMapping]:
+    try:
+        with viewer_engine().connect() as connection:
+            return list(connection.execute(text(query), parameters).mappings())
+    except SQLAlchemyError:
+        raise HTTPException(503, "Incident store unavailable") from None
+
+
+INCIDENT_SELECT = """
+    SELECT i.id, i.service_id, s.name AS service, s.environment, i.rule_id, i.state,
+           i.state_version, i.severity, i.opened_at, i.last_seen_at, i.occurrences
+    FROM incidents i JOIN services s ON s.id = i.service_id
+    WHERE s.active AND s.environment = 'sandbox' AND s.name = :service
+"""
+TIMELINE_SELECT = """
+    SELECT e.id, e.incident_id, e.seq, e.event_type, e.occurred_at, e.summary
+    FROM incident_events e JOIN incidents i ON i.id = e.incident_id
+    JOIN services s ON s.id = i.service_id
+    WHERE s.active AND s.environment = 'sandbox' AND s.name = :service
+"""
+
+
+@router.get("/api/v1/incidents")
+def list_incidents(
+    service: Viewer,
+    state: Annotated[str | None, Query(max_length=32)] = None,
+    service_id: UUID | None = None,
+    cursor: UUID | None = None,
+    limit: PageLimit = 25,
+) -> IncidentPage:
+    if cursor is not None:
+        get_incident(cursor, service)
+    rows = read_rows(
+        INCIDENT_SELECT  # noqa: S608 - fixed SQL fragments with bound values
+        + """
+        AND (CAST(:state AS text) IS NULL OR i.state = :state)
+        AND (CAST(:service_id AS uuid) IS NULL OR i.service_id = :service_id)
+        AND (CAST(:cursor AS uuid) IS NULL OR (i.opened_at, i.id) <
+             (SELECT opened_at, id FROM incidents WHERE id = :cursor))
+        ORDER BY i.opened_at DESC, i.id DESC LIMIT :limit
+        """,
+        service=service,
+        state=state,
+        service_id=service_id,
+        cursor=cursor,
+        limit=limit + 1,
+    )
+    items = [Incident.model_validate(row) for row in rows[:limit]]
+    return IncidentPage(items=items, next_cursor=items[-1].id if len(rows) > limit else None)
+
+
+@router.get("/api/v1/incidents/{incident_id}")
+def get_incident(incident_id: UUID, service: Viewer) -> Incident:
+    rows = read_rows(INCIDENT_SELECT + " AND i.id = :id", id=incident_id, service=service)
+    if not rows:
+        raise HTTPException(404, "Incident not found")
+    return Incident.model_validate(rows[0])
+
+
+@router.get("/api/v1/incidents/{incident_id}/timeline")
+def get_timeline(
+    incident_id: UUID, service: Viewer, cursor: Cursor = 0, limit: PageLimit = 50
+) -> TimelinePage:
+    get_incident(incident_id, service)
+    rows = read_rows(
+        TIMELINE_SELECT
+        + """
+        AND i.id = :id AND e.seq > :cursor ORDER BY e.seq LIMIT :limit
+        """,
+        id=incident_id,
+        service=service,
+        cursor=cursor,
+        limit=limit + 1,
+    )
+    items = [TimelineEvent.model_validate(row) for row in rows[:limit]]
+    return TimelinePage(items=items, next_cursor=items[-1].seq if len(rows) > limit else None)
+
+
+def stream_cursor(value: str) -> int:
+    if not value.isascii() or not value.isdecimal() or len(value) > 19:
+        raise HTTPException(422, "Invalid event cursor")
+    cursor = int(value)
+    if cursor > MAX_CURSOR:
+        raise HTTPException(422, "Invalid event cursor")
+    return cursor
+
+
+def read_events(service: str, cursor: int) -> list[TimelineEvent]:
+    # Ingress holds the service row lock until commit, so visible IDs for this
+    # single service advance in commit order even when other services write.
+    rows = read_rows(
+        TIMELINE_SELECT + " AND e.id > :cursor ORDER BY e.id LIMIT 100",
+        service=service,
+        cursor=cursor,
+    )
+    return [TimelineEvent.model_validate(row) for row in rows]
+
+
+async def event_stream(
+    request: Request, service: str, cursor: int, first: list[TimelineEvent]
+) -> AsyncIterator[str]:
+    ends = monotonic() + 30
+    batch = first
+    yield ": connected\n\n"
+    while not await request.is_disconnected():
+        for event in batch:
+            cursor = event.id
+            data = json.dumps({"incident_id": str(event.incident_id), "type": event.event_type})
+            yield f"id: {cursor}\nevent: incident\ndata: {data}\n\n"
+        if monotonic() >= ends:
+            return
+        if len(batch) < 100:
+            await asyncio.sleep(1)
+        try:
+            batch = await run_in_threadpool(read_events, service, cursor)
+        except HTTPException:
+            yield "event: unavailable\ndata: {}\n\n"
+            return
+
+
+@router.get("/api/v1/events")
+def subscribe(
+    request: Request,
+    service: Viewer,
+    cursor: Cursor = 0,
+    last_event_id: Annotated[str | None, Header()] = None,
+) -> StreamingResponse:
+    if last_event_id is not None:
+        cursor = stream_cursor(last_event_id)
+    return StreamingResponse(
+        event_stream(request, service, cursor, read_events(service, cursor)),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.get("/dashboard/", include_in_schema=False)
+def dashboard(service: Viewer) -> FileResponse:
+    page = dashboard_dist / "index.html"
+    if not page.is_file():
+        raise HTTPException(503, "Dashboard build unavailable")
+    return FileResponse(
+        page,
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Security-Policy": (
+                "default-src 'self'; frame-ancestors 'none'; object-src 'none'"
+            ),
+        },
+    )

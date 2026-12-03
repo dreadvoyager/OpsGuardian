@@ -30,9 +30,10 @@
     <path class="pending" d="M350 154V172H560V190"/>
     <path d="M350 244V270"/>
     <path d="M350 326V351"/>
-    <path class="pending" d="M470 379H496"/>
+    <path d="M470 379H496"/>
+    <path d="M230 379H202"/>
     <path class="pending" d="M350 407V437"/>
-    <path class="pending" d="M140 244V260H102V465H167"/>
+    <path class="pending" d="M140 244V260H24V465H167"/>
     <path class="pending" d="M560 244V260H669V465H533"/>
     <path class="pending" d="M350 493V520"/>
     <path class="pending" d="M350 576V603"/>
@@ -61,7 +62,10 @@
     <rect x="230" y="351" width="240" height="56" rx="10" class="live"/>
     <text x="350" y="375" class="name">PostgreSQL</text>
     <text x="350" y="394" class="detail">Incident, timeline, audit, outbox</text>
-    <rect x="496" y="351" width="166" height="56" rx="10" class="future"/>
+    <rect x="48" y="351" width="154" height="56" rx="10" class="live"/>
+    <text x="125" y="375" class="name">Redis Streams</text>
+    <text x="125" y="394" class="detail">Outbox relay</text>
+    <rect x="496" y="351" width="166" height="56" rx="10" class="live"/>
     <text x="579" y="375" class="name">React dashboard</text>
     <text x="579" y="394" class="detail">Scoped API and live SSE</text>
 

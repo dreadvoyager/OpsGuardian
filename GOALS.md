@@ -49,7 +49,7 @@ M0 and M1 established the starting point:
 - M0: repository policy, traceable plan, architecture/trust decisions, prerequisite inventory, threat baseline, evidence templates.
 - M1: fresh-checkout foundation with control-plane and checkout health endpoints, initial database migration, healthy/fault fixtures, structured logs, Prometheus metrics, Compose topology, baseline CI, and verified tests.
 
-M2 is in progress. Its first slice persists authenticated sandbox alerts as durable incidents. The read API and live dashboard follow. Diagnosis, patch validation, approvals, and recovery remain scheduled for M3 and M4.
+M2 is complete locally. It persists authenticated sandbox alerts as durable incidents and exposes a service-scoped read API and live dashboard. M3 adds evidence collection, grounded diagnosis, and independent patch validation. Approvals and recovery follow in M4.
 
 ## Non-goals
 

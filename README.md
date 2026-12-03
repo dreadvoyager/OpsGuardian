@@ -4,14 +4,14 @@ OpsGuardian is a sandbox project for incident response, with the goal of taking 
 
 ## Architecture and implementation status
 
-![OpsGuardian architecture. The verified sandbox path runs from checkout through Prometheus and Alertmanager to FastAPI and PostgreSQL. Dashed boxes show the planned dashboard, analysis, patch validation, approvals, and recovery loop.](docs/architecture/opsguardian-flow.svg)
+![OpsGuardian architecture. The sandbox path runs from checkout through Prometheus and Alertmanager to FastAPI, PostgreSQL, and the live dashboard. Dashed boxes show planned analysis, patch validation, approvals, and recovery.](docs/architecture/opsguardian-flow.svg)
 
-**M0 and M1 are complete. M2 is in progress.** The local demo turns a real synthetic checkout failure into a durable PostgreSQL incident. The alert delivery and incident writes are replay-safe in local tests. One paced fault run produced an incident in about 15 seconds. [M2 test evidence](evidence/tests/m2-ingress.md)
+**M0–M2 are complete locally.** A real synthetic checkout failure produces a durable PostgreSQL incident and updates an open dashboard without a reload. In one browser run the incident appeared about 16 seconds after fault traffic started. [M2 browser and relay evidence](evidence/tests/m2-dashboard.md)
 
 | Area | Working today | Remaining work |
 | --- | --- | --- |
-| Detection and storage | FastAPI checkout and control plane, Prometheus, Alertmanager, PostgreSQL migrations, incident timeline and transactional outbox | Complete the event contract, relay outbox events to Redis Streams, and verify worker replay |
-| Operator dashboard | Prometheus shows firing alerts. The incident demo can be inspected with the SQL command below | React and Tailwind UI, scoped incident API, live SSE timeline, and Playwright coverage |
+| Detection and storage | FastAPI checkout and control plane, Prometheus, Alertmanager, PostgreSQL timeline and outbox, Redis Streams relay | Add a downstream consumer and operational replay tooling |
+| Operator dashboard | React and Tailwind dashboard, service-scoped incident API, live SSE timeline with reconnect and polling fallback | Add diagnosis, patch, approval and recovery views, and shared-environment identity |
 | Evidence and diagnosis | Checkout emits structured logs and Prometheus metrics | OpenTelemetry and Loki ingestion, Grafana dashboards, deployment correlation, and grounded diagnosis |
 | Remediation and recovery | Repository CI and local security checks | Isolated Codex runner with independent patch tests, approval and release controls, recovery verification, and rollback |
 | Delivery | Local Docker Compose and GitHub Actions workflow | Terraform sandbox deployment, live URL or verified runnable release, benchmark, and final evidence pack |
@@ -77,14 +77,26 @@ make security
 
 `make bootstrap` creates a local virtual environment and installs the development dependencies. The GitHub Actions workflow also renders migration SQL and validates both Compose configurations. The PostgreSQL integration test runs when `M2_TEST_DATABASE_URL` points to a disposable loopback database named `opsguardian_m2_test`. The revised CI workflow provisions that database and still needs a hosted run on the M2 revision. [CI workflow](.github/workflows/ci.yml)
 
+To run the browser acceptance test, start the incident demo on a clean, seeded database and leave it running before sending any fault traffic. Install frontend dependencies and Chromium with Node 22:
+
+```sh
+npm --prefix apps/web ci
+npm --prefix apps/web exec -- playwright install chromium
+make e2e
+```
+
+With Chrome installed, use `OPSGUARDIAN_BROWSER_CHANNEL=chrome make e2e` instead of downloading Chromium. The test starts its own synthetic traffic and checks that one incident and its timeline appear in the open dashboard.
+
 ## Persist a sandbox incident
 
 With OpenSSL installed, generate a local credential once from the repository root:
 
 ```sh
-mkdir -m 700 .local
-openssl rand -hex -out .local/alert-webhook-token 32
-chmod 0444 .local/alert-webhook-token
+umask 077
+mkdir -p -m 700 .local
+test -f .local/alert-webhook-token || openssl rand -hex -out .local/alert-webhook-token 32
+test -f .local/dashboard-token || openssl rand -hex -out .local/dashboard-token 32
+chmod 0444 .local/alert-webhook-token .local/dashboard-token
 ```
 
 The private directory is ignored by Git and excluded from image builds. The file is readable by both non-root containers through their read-only secret mounts.
@@ -95,6 +107,8 @@ docker compose exec -T api alembic upgrade head
 docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U opsguardian -d opsguardian \
   < scripts/seed-local-incidents.sql
 ```
+
+Open the [local dashboard](http://127.0.0.1:8080/dashboard/) and sign in as `viewer` with the contents of `.local/dashboard-token`. The dashboard shows only the configured sandbox service. The separately mounted Alertmanager token authenticates ingestion.
 
 Send one warm-up fault request and wait for at least one scrape before starting paced traffic. Then send 100 failing requests using the same payload:
 
@@ -108,11 +122,12 @@ for request in $(seq 1 100); do
 done
 ```
 
-After the alert fires, inspect the incident:
+After the alert fires, the incident appears in the dashboard. Select it to view its timeline. To inspect the same incident and its transport event from the terminal:
 
 ```sh
 docker compose exec -T postgres psql -U opsguardian -d opsguardian \
   -c 'SELECT rule_id, state, occurrences FROM incidents ORDER BY opened_at DESC;'
+docker compose exec -T redis redis-cli XLEN opsguardian:incident-events:v1
 ```
 
 Expect one active `high_5xx` incident in `DETECTED` state on a clean demo database. Alertmanager authenticates with a sandbox-only bearer credential. A resolved monitoring alert is recorded as an inbound event and leaves incident closure to the future recovery gate.
@@ -129,3 +144,4 @@ docker compose -f compose.yaml -f compose.incidents.yaml --profile fault down
 - [Foundation architecture and trust boundaries](docs/architecture/m0-foundation.md)
 - [Threat model](docs/threat-model.md)
 - [M1 verification](evidence/tests/m1-summary.md) and [M2 ingress verification](evidence/tests/m2-ingress.md)
+- [M2 browser and relay verification](evidence/tests/m2-dashboard.md)

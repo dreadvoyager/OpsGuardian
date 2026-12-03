@@ -3,7 +3,29 @@ services:
   api:
     environment:
       ALERT_WEBHOOK_SECRET_FILE: /run/secrets/alert_webhook_secret
-    secrets: [alert_webhook_secret]
+      DASHBOARD_SECRET_FILE: /run/secrets/dashboard_secret
+    secrets: [alert_webhook_secret, dashboard_secret]
+
+  relay:
+    build:
+      context: .
+      dockerfile: docker/python.Dockerfile
+    command: ["python", "-m", "apps.api.app.relay"]
+    restart: unless-stopped
+    environment:
+      APP_ENV: local
+      DEMO_MODE: "true"
+      DATABASE_URL: postgresql+psycopg://opsguardian:${POSTGRES_PASSWORD:-local-synthetic-only}@postgres:5432/opsguardian
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks: [internal]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
 
   alertmanager:
     image: prom/alertmanager:v0.28.1
@@ -16,3 +38,5 @@ services:
 secrets:
   alert_webhook_secret:
     file: ./.local/alert-webhook-token
+  dashboard_secret:
+    file: ./.local/dashboard-token

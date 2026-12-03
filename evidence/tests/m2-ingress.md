@@ -15,4 +15,4 @@
 | Elapsed time | Fault traffic started at 14:27:36 UTC. PostgreSQL recorded one `DETECTED` incident at 14:27:50.931 UTC. About 15 seconds in one run, measured from a whole-second traffic timestamp |
 | API restart and monitoring resolution | After restart, PostgreSQL showed the same active incident, one timeline entry, one outbox entry, and two inbound deliveries. The first readiness probe hit the restart window and received an empty reply. A subsequent `make smoke` passed |
 
-The M2 exit gate remains open. The protected incident read API, dashboard, SSE, outbox relay, and hosted CI on this revision are pending. No diagnosis, approval, or remediation ran.
+This ingress run preceded the protected read API, dashboard, SSE, and outbox relay. See the [later M2 verification](m2-dashboard.md) for the local exit gate.

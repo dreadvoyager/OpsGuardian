@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     redis_url: str = Field(default="", repr=False)
     alert_webhook_secret: SecretStr = SecretStr("")
     alert_webhook_secret_file: Path | None = None
+    dashboard_secret_file: Path | None = None
+    dashboard_service: str = "checkout-demo-fault"
 
     @model_validator(mode="after")
     def reject_demo_mode_in_production(self) -> "Settings":
