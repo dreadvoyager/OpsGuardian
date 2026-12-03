@@ -88,13 +88,15 @@ Verification: AT-01–04 have local evidence. One browser run showed a real chec
 
 Sandbox extension: the incident menu now includes error rate, latency, and telemetry loss. These scenarios exercise the detection and viewing path. The primary repair scenario remains the checkout 5xx regression. [Incident-type evidence](evidence/tests/m2-incident-types.md)
 
-### M3 — Diagnose and patch (`planned`)
+### M3 — Diagnose and patch (`in_progress`)
 
 Tickets: OG-06, OG-08, OG-09. Dependencies: M2 incident/evidence contract.
 
 Deliverables: bounded redaction/provenance evidence bundle, diagnosis schema, fixture runner, real Codex CLI adapter, external sandbox boundary, trusted diff collector and independent validator.
 
 Acceptance: AT-05–08 and AT-19; real Codex primary-scenario diff; referential integrity; red/base-green/patch; forbidden changes and escape attempts blocked.
+
+The first slice adds the scoped investigation endpoint and dashboard panel, fixed historical Prometheus queries, explicit evidence gaps, and a rule-based finding that abstains from patching. Static policy checks cover the checkout handler and a new regression test. A trusted fixture demonstrates red on the Git base and green after applying the checked diff. Verified deployment provenance, correlated logs, durable job processing, and the live isolated runner remain open.
 
 ### M4 — Review and recover (`planned`)
 

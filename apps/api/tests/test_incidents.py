@@ -26,7 +26,15 @@ def viewer(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> TestClient:
         yield TestClient(create_app())
 
 
-@pytest.mark.parametrize("path", ["/dashboard/", "/api/v1/incidents", "/api/v1/events"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/dashboard/",
+        "/api/v1/incidents",
+        "/api/v1/events",
+        "/api/v1/incidents/8ad9665d-e4ef-4ec1-9672-d6c855c72c01/investigation",
+    ],
+)
 def test_viewer_routes_require_distinct_credentials(viewer: TestClient, path: str) -> None:
     assert viewer.get(path).status_code == 401
     assert viewer.get(path, headers={"Authorization": "Bearer " + "t" * 32}).status_code == 401

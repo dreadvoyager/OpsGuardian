@@ -151,6 +151,79 @@ function TimelineEntry({ event }) {
   );
 }
 
+const evidenceGaps = {
+  alert_receipt: 'Verified alert receipt',
+  prometheus_sample: 'Prometheus sample at incident creation',
+  correlated_logs: 'Correlated application logs',
+  verified_deployment: 'Verified deployment revision',
+};
+
+function metricValue({ value, unit }) {
+  if (value === null) return null;
+  if (unit === 'ratio') return new Intl.NumberFormat(undefined, {
+    style: 'percent', maximumFractionDigits: 1,
+  }).format(value);
+  if (unit === 'seconds') return `${(value * 1000).toFixed(0)} ms`;
+  return value === 1 ? 'Responded' : 'Unreachable';
+}
+
+function InvestigationPanel({ incidentId }) {
+  const [opened, setOpened] = useState(false);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState(null);
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    if (!opened || result) return;
+    const request = new AbortController();
+    get(`${api}/incidents/${encodeURIComponent(incidentId)}/investigation`, request.signal)
+      .then((data) => { if (!request.signal.aborted) setResult(data); })
+      .catch((reason) => { if (!request.signal.aborted) setError(reason.message); });
+    return () => request.abort();
+  }, [opened, result, incidentId, attempt]);
+
+  return (
+    <details className="group mt-5 rounded-xl border border-slate-200 px-4" onToggle={(event) => setOpened(event.currentTarget.open)}>
+      <summary className="timeline-summary items-center">
+        <Search size={17} className="text-teal-700" aria-hidden="true" />
+        <span className="flex-1 font-semibold">Investigation</span>
+        <ChevronDown size={17} className="shrink-0 text-slate-500 group-open:rotate-180" aria-hidden="true" />
+      </summary>
+      {opened && !result && !error && <LoadingPanel label="Gathering evidence…" />}
+      {error && <div className="pb-4">
+        <p role="alert" className="mb-2 text-rose-900">{error}</p>
+        <button className="action" onClick={() => { setError(null); retry((value) => value + 1); }}>
+          Try again
+        </button>
+      </div>}
+      {result && <div className="space-y-4 pb-4">
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
+          <p className="text-sm font-semibold text-amber-950">Needs investigation · Rule-based</p>
+          <p className="mt-1 font-medium">{result.diagnosis.symptom}</p>
+          <p className="mt-1 text-sm text-slate-700">{result.diagnosis.reason}</p>
+        </div>
+        {result.bundle.observations.length > 0 && <div>
+          <h3 className="mb-2 font-semibold">Evidence</h3>
+          <ul className="divide-y divide-slate-200">
+            {result.bundle.observations.map((item) => <li key={item.id} className="py-2">
+              <div className="flex flex-wrap justify-between gap-1">
+                <span className="text-sm font-semibold capitalize">{item.source}</span>
+                <time dateTime={item.observed_at} className="text-sm text-slate-600">{formatTime(item.observed_at)}</time>
+              </div>
+              <p className="mt-1 text-sm text-slate-700">{item.summary} {metricValue(item)}</p>
+            </li>)}
+          </ul>
+        </div>}
+        <div>
+          <h3 className="font-semibold">Missing evidence</h3>
+          <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-slate-700">
+            {result.bundle.missing.map((gap) => <li key={gap}>{evidenceGaps[gap]}</li>)}
+          </ul>
+        </div>
+      </div>}
+    </details>
+  );
+}
+
 async function get(path, signal) {
   const response = await fetch(path, { cache: 'no-store', signal });
   if (!response.ok) throw new Error(`Request failed (HTTP ${response.status})`);
@@ -354,6 +427,7 @@ function App() {
                 {timelineCursor > 0 && <button className="action" onClick={() => setTimelineCursor(0)}>First events</button>}
                 {timeline?.next_cursor && <button className="action" onClick={() => setTimelineCursor(timeline.next_cursor)}>Later events</button>}
               </div>}
+              <InvestigationPanel incidentId={detail.id} />
             </div>}
           </section>
         </div>

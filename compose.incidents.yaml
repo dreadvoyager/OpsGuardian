@@ -4,6 +4,7 @@ services:
     environment:
       ALERT_WEBHOOK_SECRET_FILE: /run/secrets/alert_webhook_secret
       DASHBOARD_SECRET_FILE: /run/secrets/dashboard_secret
+      INVESTIGATION_PROMETHEUS_ENABLED: "true"
     secrets: [alert_webhook_secret, dashboard_secret]
 
   relay:

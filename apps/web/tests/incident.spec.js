@@ -166,3 +166,18 @@ test('live incident notifications highlight the matching row briefly', async ({ 
   expect(await row.evaluate((node) => getComputedStyle(node).animationName)).toBe('incident-update');
   await expect(row).toHaveAttribute('data-updated', 'false');
 });
+
+test('incident investigation shows sourced evidence and explains why patching is gated', async ({ page }) => {
+  await page.goto('/dashboard/');
+  await page.getByRole('button', { name: /High checkout error rate/ }).click();
+  const response = page.waitForResponse((result) =>
+    new URL(result.url()).pathname.endsWith('/investigation') && result.ok()
+  );
+  await page.getByText('Investigation', { exact: true }).click();
+  const investigation = await (await response).json();
+  const detail = page.getByRole('region', { name: 'Incident details' });
+  await expect(detail.getByText('Needs investigation · Rule-based')).toBeVisible();
+  await expect(detail.getByText(/^alertmanager$/i)).toBeVisible();
+  await expect(detail.getByText('Verified deployment revision', { exact: true })).toBeVisible();
+  expect(investigation.diagnosis.patch_eligible).toBe(false);
+});

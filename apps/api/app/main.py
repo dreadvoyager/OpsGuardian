@@ -9,6 +9,7 @@ from apps.api.app.alerts import router as alert_router
 from apps.api.app.config import Settings, get_settings
 from apps.api.app.incidents import dashboard_dist
 from apps.api.app.incidents import router as incident_router
+from apps.api.app.investigation import router as investigation_router
 
 
 class LiveStatus(BaseModel):
@@ -41,6 +42,7 @@ def create_app() -> FastAPI:
     application = FastAPI(title="OpsGuardian control plane", version="0.1.0")
     application.include_router(alert_router)
     application.include_router(incident_router)
+    application.include_router(investigation_router)
     assets = dashboard_dist / "assets"
     if assets.is_dir():
         application.mount(

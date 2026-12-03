@@ -6,14 +6,14 @@ OpsGuardian is a sandbox project for incident response, with the goal of taking 
 
 ![OpsGuardian architecture. The sandbox path runs from checkout through Prometheus and Alertmanager to FastAPI, PostgreSQL, and the live dashboard. Dashed boxes show planned analysis, patch validation, approvals, and recovery.](docs/architecture/opsguardian-flow.svg)
 
-**M0–M2 are complete locally.** A real synthetic checkout failure produces a durable PostgreSQL incident and updates an open dashboard without a reload. In one browser run the incident appeared about 16 seconds after fault traffic started. [M2 browser and relay evidence](evidence/tests/m2-dashboard.md)
+**M0–M2 are complete locally, and M3 is in progress.** A synthetic checkout failure produces a durable PostgreSQL incident and updates the dashboard without a reload. Open an incident's **Investigation** panel to see evidence from its alert receipt, a historical Prometheus sample when available, and the information needed before assessing a fix. [M2 browser and relay evidence](evidence/tests/m2-dashboard.md)
 
 | Area | Working today | Remaining work |
 | --- | --- | --- |
 | Detection and storage | Sandbox rules for checkout errors, high latency, and lost telemetry. Alertmanager delivers alerts to FastAPI, and PostgreSQL and Redis Streams store and relay incident events | Add a downstream consumer and operational replay tooling |
 | Operator dashboard | React and Tailwind dashboard, service-scoped incident API, live SSE timeline with reconnect and polling fallback | Add diagnosis, patch, approval and recovery views, and shared-environment identity |
-| Evidence and diagnosis | Checkout emits structured logs and Prometheus metrics | OpenTelemetry and Loki ingestion, Grafana dashboards, deployment correlation, and grounded diagnosis |
-| Remediation and recovery | Repository CI and local security checks | Isolated Codex runner with independent patch tests, approval and release controls, recovery verification, and rollback |
+| Evidence and diagnosis | Read-only investigation with a scoped alert receipt, a bounded historical Prometheus query, and a rule-based finding that lists missing evidence | Correlate OpenTelemetry/Loki logs and verified deployment revisions, persist evidence snapshots, and enable model diagnosis |
+| Remediation and recovery | Checkout patch path, size, and credential checks. A trusted test fixture independently fails on the Git base and passes after applying the checked diff | Verified isolation for live Codex candidates, downstream worker, approval and release controls, recovery verification, and rollback |
 | Delivery | Local Docker Compose and GitHub Actions workflow | Terraform sandbox deployment, live URL or verified runnable release, benchmark, and final evidence pack |
 
 The handover defines 16 functional requirements and 21 acceptance tests. The [milestone plan](PLANS.md) maps the MVP requirements and acceptance tests to delivery stages. The [evidence index](evidence/INDEX.md) tracks what has actually been verified for the challenge.
@@ -86,6 +86,12 @@ make e2e
 ```
 
 With Chrome installed, use `OPSGUARDIAN_BROWSER_CHANNEL=chrome make e2e` instead of downloading Chromium. The test starts its own synthetic traffic and checks that one incident and its timeline appear in the open dashboard.
+
+## Inspect an investigation
+
+Select an incident and expand **Investigation**. The dashboard builds a small evidence bundle from the service-scoped alert record and queries Prometheus at the incident's creation time. If the sample is unavailable, the panel lists it under missing evidence. The local finding describes the detected symptom, cites its evidence, and remains **Needs investigation** while application logs and a verified deployment revision are missing.
+
+The local API exposes the same read-only bundle and its SHA-256 at `GET /api/v1/incidents/{id}/investigation`. No model is invoked by this endpoint. The fixture in `make test` exercises the patch policy and runs the same trusted discount check on the original source and the version with the checked fixture diff applied. Live candidate execution remains gated on verified runtime isolation.
 
 ## Persist a sandbox incident
 

@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     alert_webhook_secret_file: Path | None = None
     dashboard_secret_file: Path | None = None
     dashboard_service: str = "checkout-demo-fault"
+    investigation_prometheus_enabled: bool = False
 
     @model_validator(mode="after")
     def reject_demo_mode_in_production(self) -> "Settings":

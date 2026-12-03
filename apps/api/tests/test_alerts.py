@@ -220,6 +220,7 @@ def test_postgres_atomic_ingress_and_concurrent_replays(
         assert response.status_code == 200
         assert [item["id"] for item in response.json()["items"]] == [str(incident_id)]
         path = f"/api/v1/incidents/{incident_id}/timeline"
+        investigation_path = f"/api/v1/incidents/{incident_id}/investigation"
         assert client.get(path + "?limit=1", auth=auth).json()["next_cursor"] == 1
         assert client.get(path + "?cursor=1", auth=auth).json()["items"][0]["seq"] == 2
         with patch("apps.api.app.incidents.monotonic", side_effect=[0, 31]):
@@ -228,8 +229,14 @@ def test_postgres_atomic_ingress_and_concurrent_replays(
             )
         assert response.status_code == 200
         assert "incident.updated" in response.text and "incident.detected" not in response.text
+        evidence_response = client.get(investigation_path, auth=auth)
+        assert evidence_response.status_code == 200
+        investigation = evidence_response.json()
+        assert investigation["bundle"]["observations"][0]["source"] == "alertmanager"
+        assert investigation["diagnosis"]["patch_eligible"] is False
         monkeypatch.setenv("DASHBOARD_SERVICE", "other-unregistered-service")
         assert client.get(path, auth=auth).status_code == 404
+        assert client.get(investigation_path, auth=auth).status_code == 404
         assert client.get("/api/v1/incidents", auth=auth).json()["items"] == []
         with patch("apps.api.app.incidents.monotonic", side_effect=[0, 31]):
             response = client.get("/api/v1/events", auth=auth)
