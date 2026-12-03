@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from secrets import compare_digest
 from time import monotonic
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
@@ -41,6 +41,8 @@ class Incident(BaseModel):
     opened_at: datetime
     last_seen_at: datetime
     occurrences: int
+    closed_at: datetime | None = None
+    is_fixture: bool = False
 
     @computed_field
     @property
@@ -60,6 +62,10 @@ class TimelineEvent(BaseModel):
     event_type: str
     occurred_at: datetime
     summary: str
+    actor_id: str | None = None
+    actor_type: str | None = None
+    decision: str | None = None
+    correlation_id: str | None = None
 
 
 class TimelinePage(BaseModel):
@@ -117,7 +123,7 @@ def read_rows(query: str, **parameters: object) -> list[RowMapping]:
 INCIDENT_SELECT = """
     SELECT i.id, i.incident_number, i.service_id, s.name AS service, s.environment,
            i.rule_id, i.state, i.state_version, i.severity, i.opened_at, i.last_seen_at,
-           i.occurrences
+           i.occurrences, COALESCE(i.resolved_at, i.archived_at) AS closed_at, i.is_fixture
     FROM incidents i JOIN services s ON s.id = i.service_id
     WHERE s.active AND s.environment = 'sandbox' AND s.name = :service
 """
@@ -125,6 +131,20 @@ TIMELINE_SELECT = """
     SELECT e.id, e.incident_id, e.seq, e.event_type, e.occurred_at, e.summary
     FROM incident_events e JOIN incidents i ON i.id = e.incident_id
     JOIN services s ON s.id = i.service_id
+    WHERE s.active AND s.environment = 'sandbox' AND s.name = :service
+"""
+AUDIT_TIMELINE_SELECT = """
+    SELECT e.id, e.incident_id, e.seq, e.event_type, e.occurred_at, e.summary,
+           audit.actor_id, audit.actor_type, audit.decision, audit.correlation_id
+    FROM incident_events e JOIN incidents i ON i.id = e.incident_id
+    JOIN services s ON s.id = i.service_id
+    LEFT JOIN LATERAL (
+        SELECT a.actor_id, a.actor_type, a.decision, a.correlation_id
+        FROM audit_events a
+        WHERE a.incident_id = i.id AND a.service_id = i.service_id
+          AND a.action = e.event_type AND a.timestamp = e.occurred_at
+        ORDER BY a.id LIMIT 1
+    ) audit ON true
     WHERE s.active AND s.environment = 'sandbox' AND s.name = :service
 """
 
@@ -138,6 +158,7 @@ def list_incidents(
     limit: PageLimit = 25,
     rule_id: RuleId | None = None,
     reference: Annotated[str | None, Query(max_length=22)] = None,
+    lifecycle: Literal["all", "open", "closed"] = "all",
 ) -> IncidentPage:
     if cursor is not None:
         get_incident(cursor, service)
@@ -148,6 +169,8 @@ def list_incidents(
         AND (CAST(:service_id AS uuid) IS NULL OR i.service_id = :service_id)
         AND (CAST(:rule_id AS text) IS NULL OR i.rule_id = :rule_id)
         AND (CAST(:number AS bigint) IS NULL OR i.incident_number = :number)
+        AND (CAST(:lifecycle AS text) = 'all' OR
+             (i.resolved_at IS NULL AND i.archived_at IS NULL) = (:lifecycle = 'open'))
         AND (CAST(:cursor AS uuid) IS NULL OR (i.opened_at, i.id) <
              (SELECT opened_at, id FROM incidents WHERE id = :cursor))
         ORDER BY i.opened_at DESC, i.id DESC LIMIT :limit
@@ -158,6 +181,7 @@ def list_incidents(
         cursor=cursor,
         limit=limit + 1,
         rule_id=rule_id,
+        lifecycle=lifecycle,
         number=parse_reference(reference) if reference is not None else None,
     )
     items = [Incident.model_validate(row) for row in rows[:limit]]
@@ -203,7 +227,7 @@ def get_timeline(
 ) -> TimelinePage:
     incident = get_incident(incident_id, service)
     rows = read_rows(
-        TIMELINE_SELECT
+        AUDIT_TIMELINE_SELECT
         + """
         AND i.id = :id AND e.seq > :cursor ORDER BY e.seq LIMIT :limit
         """,

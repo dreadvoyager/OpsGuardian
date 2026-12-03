@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  Activity, AlertTriangle, ChevronDown, ChevronRight, CircleDot, Clock3, ExternalLink,
+  Activity, AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, CircleDot, Clock3, ExternalLink,
   LayoutGrid, ListFilter, LoaderCircle, Menu, Radio, RefreshCw, Search, Shield, WifiOff, X,
 } from 'lucide-react';
 import './style.css';
@@ -100,7 +100,10 @@ function IncidentRow({ incident, active, updated, select }) {
           <span className="block break-words font-semibold">{incidentTitle(incident)}</span>
           <span className="break-words font-mono text-sm font-semibold text-teal-800">{incident.reference}</span>
           <span className="incident-meta">{incident.service} <span aria-hidden="true">·</span> {incident.state}</span>
-          <time className="incident-meta" dateTime={incident.opened_at}>{formatTime(incident.opened_at)}</time>
+          <time className="incident-meta" dateTime={incident.closed_at || incident.opened_at}>
+            {incident.closed_at ? 'Closed ' : ''}{formatTime(incident.closed_at || incident.opened_at)}
+          </time>
+          {incident.is_fixture && <span className="incident-meta font-medium">Demo example</span>}
         </span>
         <span className="incident-trailing">
           <span className="severity" data-severity={incident.severity}>{incident.severity}</span>
@@ -137,15 +140,21 @@ function TimelineEntry({ event }) {
           <CircleDot size={16} className="mt-0.5 shrink-0 text-indigo-600" aria-hidden="true" />
           <span className="min-w-0 flex-1">
             <span className="block font-medium">{event.summary}</span>
-            <time className="mt-1 block text-sm text-slate-600" dateTime={event.occurred_at}>
-              {formatTime(event.occurred_at)}
-            </time>
+            <span className="mt-1 flex flex-wrap gap-x-3 text-sm text-slate-600">
+              <time dateTime={event.occurred_at}>{formatTime(event.occurred_at)}</time>
+              {event.actor_id && <span>{event.actor_id}</span>}
+            </span>
           </span>
           <ChevronDown size={17} className="shrink-0 text-slate-500 group-open:rotate-180" aria-hidden="true" />
         </summary>
         <dl className="mb-3 ml-6 grid gap-3 rounded-lg bg-slate-50 p-3 sm:grid-cols-2">
           <div><dt>Event type</dt><dd>{event.event_type}</dd></div>
           <div><dt>Sequence</dt><dd>{event.seq}</dd></div>
+          <div><dt>Actor</dt><dd>{event.actor_id ? `${event.actor_id} (${event.actor_type})` : 'Unrecorded'}</dd></div>
+          <div><dt>Decision</dt><dd>{event.decision || 'Unrecorded'}</dd></div>
+          {event.correlation_id && <div className="sm:col-span-2">
+            <dt>Correlation ID</dt><dd className="break-all font-mono text-xs">{event.correlation_id}</dd>
+          </div>}
         </dl>
       </details>
     </li>
@@ -230,6 +239,79 @@ function InvestigationPanel({ incidentId }) {
   );
 }
 
+const recoveryStatus = {
+  proposed: 'Awaiting approval',
+  approved: 'Approved for local rollout',
+  deploying: 'Applying approved image',
+  verifying: 'Checking the recovery window',
+  verified: 'Recovery verified',
+  failed: 'Recovery requires review',
+};
+
+function RecoveryPanel({ incident, onChange }) {
+  const [view, setView] = useState(null);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const path = `${api}/incidents/${encodeURIComponent(incident.id)}/recovery`;
+  useEffect(() => {
+    const request = new AbortController();
+    get(path, request.signal).then(setView).catch((reason) => {
+      if (!request.signal.aborted) setError(reason.message);
+    });
+    return () => request.abort();
+  }, [path, incident.state_version]);
+
+  if (!view?.enabled) return null;
+  const recovery = view.recovery;
+  const approve = async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const token = new FormData(form).get('approval-token');
+    form.reset();
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await fetch(`${path}/approve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ state_version: incident.state_version, image_id: recovery.image_id }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || 'Approval failed');
+      setView({ enabled: true, recovery: result });
+    } catch (reason) {
+      setError(reason.message);
+    } finally {
+      onChange();
+      setBusy(false);
+    }
+  };
+
+  return <section aria-label="Sandbox recovery" className="mt-5 space-y-3 rounded-xl border border-slate-200 p-4">
+    <h3 className="flex items-center gap-2 font-semibold"><Shield size={17} aria-hidden="true" /> Sandbox recovery</h3>
+    <p className="text-sm font-semibold text-teal-900" role="status">
+      {recovery ? recoveryStatus[recovery.status] : 'Waiting for a recovery proposal'}
+    </p>
+    {recovery && <dl className="space-y-2 text-sm">
+      <div><dt className="font-medium">Known-good image ID</dt><dd className="break-all font-mono">{recovery.image_id}</dd></div>
+      {recovery.expires_at && recovery.status === 'approved' && <div><dt className="font-medium">Approval expires</dt>
+        <dd><time dateTime={recovery.expires_at}>{formatTime(recovery.expires_at)}</time></dd></div>}
+      {recovery.completed_at && <div><dt className="font-medium">Verification finished</dt>
+        <dd><time dateTime={recovery.completed_at}>{formatTime(recovery.completed_at)}</time></dd></div>}
+    </dl>}
+    {recovery?.status === 'proposed' && <form onSubmit={approve} className="space-y-3">
+      <label className="block text-sm font-medium">Sandbox approver token
+        <input className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2" name="approval-token"
+          type="password" autoComplete="off" spellCheck="false" minLength={32} maxLength={128} required />
+      </label>
+      <button className="action" disabled={busy} type="submit">
+        {busy && <Spinner />}{busy ? 'Approving…' : 'Approve this image'}
+      </button>
+    </form>}
+    {error && <p role="alert" className="text-sm text-rose-900">{error}</p>}
+  </section>;
+}
+
 async function get(path, signal) {
   const response = await fetch(path, { cache: 'no-store', signal });
   if (!response.ok) throw new Error(`Request failed (HTTP ${response.status})`);
@@ -256,6 +338,7 @@ function App() {
   const [detailError, setDetailError] = useState(null);
   const [cursor, setCursor] = useState(null);
   const [rule, setRule] = useState('');
+  const [lifecycle, setLifecycle] = useState('open');
   const [query, setQuery] = useState('');
   const [listLoading, setListLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -313,6 +396,7 @@ function App() {
   useEffect(() => {
     const request = new AbortController();
     const params = new URLSearchParams();
+    if (!exact) params.set('lifecycle', lifecycle);
     if (cursor) params.set('cursor', cursor);
     if (rule) params.set('rule_id', rule);
     if (exact) params.set('reference', exact);
@@ -328,7 +412,7 @@ function App() {
       if (!request.signal.aborted) setListLoading(false);
     });
     return () => request.abort();
-  }, [revision, cursor, rule, exact]);
+  }, [revision, cursor, rule, exact, lifecycle]);
 
   useEffect(() => {
     if (!selected) return;
@@ -373,6 +457,16 @@ function App() {
     setListLoading(true);
   };
 
+  const changeLifecycle = (value) => {
+    if (lifecycle === value && !exact) return;
+    setLifecycle(value);
+    if (exact) setQuery('');
+    setCursor(null);
+    setPage(null);
+    setError(null);
+    setListLoading(true);
+  };
+
   const changeSearch = (value) => {
     if (exact || exactReference(value)) setCursor(null);
     setQuery(value);
@@ -389,8 +483,16 @@ function App() {
           <section aria-label="Incident list" aria-busy={listLoading} className="panel">
             <div className="border-b border-slate-200 px-5 py-4">
               <h2 className="flex items-center gap-2 text-lg font-semibold">
-                <ListFilter size={18} className="text-indigo-600" aria-hidden="true" /> Recent incidents
+                <ListFilter size={18} className="text-indigo-600" aria-hidden="true" /> Incident queue
               </h2>
+              <div className="incident-queues" role="group" aria-label="Incident status">
+                <button aria-pressed={!exact && lifecycle === 'open'} onClick={() => changeLifecycle('open')}>
+                  <Activity size={17} aria-hidden="true" /> Open incidents
+                </button>
+                <button aria-pressed={!exact && lifecycle === 'closed'} onClick={() => changeLifecycle('closed')}>
+                  <CheckCircle2 size={17} aria-hidden="true" /> Closed incidents
+                </button>
+              </div>
               <div className="type-filters" role="group" aria-label="Incident type">
                 {incidentTypes.map(({ id, filter }) => (
                   <button key={id} aria-pressed={rule === id} onClick={() => changeType(id)}>{filter}</button>
@@ -405,13 +507,14 @@ function App() {
                 </button>}
               </div>
             </div>
+            <h3 className="sr-only">{exact ? 'Search results across both queues' : lifecycle === 'open' ? 'Open incidents' : 'Closed incidents'}</h3>
             {!page && !error && <LoadingPanel label="Loading incidents…" />}
             {page?.items.length === 0 && <p className="p-5 text-slate-600">
               {exact ? 'No incident matches this ID in the current filter.' : 'No incidents recorded on this page.'}
             </p>}
             {page?.items.length > 0 && visibleIncidents.length === 0 &&
               <p className="p-5 text-slate-600" role="status">No incidents match this filter.</p>}
-            <ul className="incident-list" key={rule}>
+            <ul className="incident-list" key={`${rule}-${lifecycle}`}>
               {visibleIncidents.map((incident) => (
                 <IncidentRow key={incident.id} incident={incident} active={selected === incident.id}
                   updated={updatedIncident === incident.id} select={() => choose(incident.id)} />
@@ -444,8 +547,11 @@ function App() {
                 <div><dt>Occurrences</dt><dd>{detail.occurrences}</dd></div>
                 <div><dt>Service</dt><dd>{detail.service}</dd></div>
                 <div><dt>Last seen</dt><dd>{formatTime(detail.last_seen_at)}</dd></div>
+                {detail.closed_at && <div><dt>{detail.state === 'ARCHIVED' ? 'Archived' : 'Resolved'}</dt>
+                  <dd><time dateTime={detail.closed_at}>{formatTime(detail.closed_at)}</time></dd></div>}
+                {detail.is_fixture && <div><dt>Source</dt><dd>Demo example</dd></div>}
               </dl>
-              <h3 className="mb-3 mt-6 font-semibold">Timeline</h3>
+              <h3 className="mb-3 mt-6 font-semibold">Audit timeline</h3>
               <ol className="detail-timeline">
                 {timeline?.items.map((event) => <TimelineEntry key={event.id} event={event} />)}
               </ol>
@@ -454,6 +560,8 @@ function App() {
                 {timeline?.next_cursor && <button className="action" onClick={() => setTimelineCursor(timeline.next_cursor)}>Later events</button>}
               </div>}
               <InvestigationPanel incidentId={detail.id} />
+              {detail.rule_id === 'high_5xx' && <RecoveryPanel incident={detail}
+                onChange={() => refresh((value) => value + 1)} />}
             </div>}
           </section>
         </div>

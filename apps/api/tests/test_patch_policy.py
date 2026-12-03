@@ -104,9 +104,9 @@ def test_trusted_fixture_regression_fails_on_base_and_passes_with_checked_patch(
     files = (
         "services/__init__.py",
         "services/checkout/__init__.py",
-        "services/checkout/src/__init__.py",
-        "services/checkout/src/config.py",
-        SOURCE_PATH,
+        *git_read("ls-tree", "-r", "--name-only", sha, "--", "services/checkout/src")
+        .decode()
+        .splitlines(),
     )
     base = {path: git_read("show", f"{sha}:{path}") for path in files}
     original = b"discount = request.discount_percent / Decimal(100)  # type: ignore[operator]"

@@ -45,6 +45,14 @@ jobs:
       - run: docker compose config --quiet
       - run: docker compose -f compose.yaml -f compose.incidents.yaml --profile fault config --quiet
       - run: docker compose -f compose.yaml -f compose.incidents.yaml -f compose.logs.yaml --profile fault config --quiet
+      - run: docker compose -f compose.yaml -f compose.incidents.yaml -f compose.logs.yaml -f compose.recovery.yaml --profile fault config --quiet
+      - name: Check the approved-image Compose overlay
+        run: >-
+          docker compose -f compose.yaml -f compose.incidents.yaml -f compose.logs.yaml
+          -f compose.recovery.yaml -f compose.recovered.yaml --profile fault config --quiet
+        env:
+          OPSGUARDIAN_RECOVERY_IMAGE: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          OPSGUARDIAN_RECOVERY_VERSION: recovery-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       - name: Check sandbox alert rule fixtures
         run: >-
           docker run --rm --entrypoint /bin/promtool

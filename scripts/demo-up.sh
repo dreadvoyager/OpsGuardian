@@ -1,0 +1,35 @@
+#!/bin/sh
+set -eu
+
+project=${OPSGUARDIAN_DEMO_PROJECT:-}
+if [ -z "$project" ] && [ -f .local/demo-project ]; then
+  project=$(cat .local/demo-project)
+fi
+
+demo() {
+  docker compose -p "${project:-opsguardian}" \
+    -f compose.yaml -f compose.incidents.yaml -f compose.logs.yaml -f compose.recovery.yaml \
+    --profile fault "$@"
+}
+
+if [ "${1:-}" = history ]; then
+  demo exec -T postgres psql -v ON_ERROR_STOP=1 -U opsguardian -d opsguardian \
+    < scripts/seed-local-history.sql
+  exit
+fi
+
+umask 077
+mkdir -p -m 700 .local
+for role in alert-webhook dashboard recovery-approver recovery-controller; do
+  token_file=".local/$role-token"
+  if [ ! -f "$token_file" ]; then
+    openssl rand -hex -out "$token_file" 32
+  fi
+  chmod 0444 "$token_file"
+done
+
+demo up --build --wait --no-recreate
+demo exec -T api alembic upgrade head
+demo exec -T postgres psql -v ON_ERROR_STOP=1 -U opsguardian -d opsguardian \
+  < scripts/seed-local-incidents.sql
+printf '\nDashboard: http://%s/dashboard/\n' "$(demo port api 8080)"

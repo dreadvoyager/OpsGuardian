@@ -106,6 +106,14 @@ def create_app(settings: CheckoutSettings | None = None) -> FastAPI:
         environment=selected.checkout_environment,
         version=selected.checkout_version,
     ).set(1)
+    # Export zero errors after restart so verification can distinguish zero from absent metrics.
+    REQUESTS.labels(
+        service=selected.checkout_service_name,
+        environment=selected.checkout_environment,
+        route="/checkout",
+        method="POST",
+        status_class="5xx",
+    )
 
     @application.middleware("http")
     async def observe_business_requests(

@@ -1,0 +1,13 @@
+# Opt-in local manual recovery controls. Only the API receives these secrets.
+services:
+  api:
+    environment:
+      RECOVERY_APPROVER_SECRET_FILE: /run/secrets/recovery_approver
+      RECOVERY_CONTROLLER_SECRET_FILE: /run/secrets/recovery_controller
+    secrets: [recovery_approver, recovery_controller]
+
+secrets:
+  recovery_approver:
+    file: ./.local/recovery-approver-token
+  recovery_controller:
+    file: ./.local/recovery-controller-token

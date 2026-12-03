@@ -1,0 +1,9 @@
+# Applied by the local controller after it consumes an exact-image approval.
+services:
+  checkout-fault:
+    build: !reset null
+    image: ${OPSGUARDIAN_RECOVERY_IMAGE:?A local recovery image ID is required}
+    pull_policy: never
+    environment:
+      CHECKOUT_VERSION: ${OPSGUARDIAN_RECOVERY_VERSION:?A local recovery version is required}
+      CHECKOUT_FAULT_MODE: none

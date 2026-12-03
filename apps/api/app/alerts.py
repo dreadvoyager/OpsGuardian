@@ -154,7 +154,8 @@ def record_firing(
                  opened_at, last_seen_at, occurrences)
             VALUES (:id, :service_id, :fingerprint, :rule_id, :severity, 'DETECTED', 1,
                     :now, :starts_at, 1)
-            ON CONFLICT (fingerprint) WHERE resolved_at IS NULL DO UPDATE SET
+            ON CONFLICT (fingerprint) WHERE resolved_at IS NULL AND archived_at IS NULL
+            DO UPDATE SET
                 occurrences = incidents.occurrences + 1,
                 state_version = incidents.state_version + 1,
                 last_seen_at = greatest(incidents.last_seen_at, excluded.last_seen_at)

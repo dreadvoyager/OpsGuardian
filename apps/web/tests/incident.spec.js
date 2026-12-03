@@ -20,6 +20,7 @@ test('a real checkout fault reaches the open incident dashboard and timeline', a
   test.setTimeout(65_000);
   await page.goto('/dashboard/');
   await expect(page.getByRole('heading', { name: 'Incidents', exact: true })).toBeVisible();
+  await page.getByRole('group', { name: 'Incident type' }).getByRole('button', { name: 'Errors' }).click();
   await expect(page.getByText('No incidents recorded on this page.')).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'Live updates' })).toBeVisible();
   expect((await request.post(checkout, { data: fixture })).status()).toBe(500);
@@ -42,7 +43,7 @@ test('a real checkout fault reaches the open incident dashboard and timeline', a
     await expect(row).toHaveCount(1);
   };
   await Promise.all([load(), observe()]);
-  const status = await page.request.get('/api/v1/incidents');
+  const status = await page.request.get('/api/v1/incidents?rule_id=high_5xx');
   expect(status.ok()).toBeTruthy();
   expect((await status.json()).items).toHaveLength(1);
 });
@@ -154,7 +155,7 @@ test('live incident notifications highlight the matching row briefly', async ({ 
   await expect(page.getByRole('status').filter({ hasText: 'Live updates' })).toBeVisible();
   const row = page.getByRole('button', { name: /High checkout error rate/ });
   await expect(row).toBeVisible();
-  const response = await page.request.get('/api/v1/incidents?rule_id=high_5xx');
+  const response = await page.request.get('/api/v1/incidents?rule_id=high_5xx&lifecycle=open');
   expect(response.ok()).toBeTruthy();
   const id = (await response.json()).items[0].id;
   await page.evaluate((incidentId) => {
@@ -176,14 +177,15 @@ test('incident investigation shows sourced evidence and explains why patching is
   await page.getByText('Investigation', { exact: true }).click();
   const investigation = await (await response).json();
   const detail = page.getByRole('region', { name: 'Incident details' });
-  await expect(detail.getByText('Needs investigation · Rule-based')).toBeVisible();
-  await expect(detail.getByText(/^alertmanager$/i)).toBeVisible();
-  await expect(detail.getByText('Verified deployment revision', { exact: true })).toBeVisible();
+  const panel = detail.locator('details').filter({ has: page.getByText('Investigation', { exact: true }) });
+  await expect(panel.getByText('Needs investigation · Rule-based')).toBeVisible();
+  await expect(panel.getByText(/^alertmanager$/i)).toBeVisible();
+  await expect(panel.getByText('Verified deployment revision', { exact: true })).toBeVisible();
   if (process.env.OPSGUARDIAN_EXPECT_LOG_EVIDENCE === '1') {
     expect(investigation.storage).toBe('saved');
     expect(investigation.bundle.missing).not.toContain('correlated_logs');
-    await expect(detail.getByText(/^loki$/i)).toBeVisible();
-    await expect(detail.getByText('Checkout logged a TypeError during the incident window.')).toBeVisible();
+    await expect(panel.getByText(/^loki$/i)).toBeVisible();
+    await expect(panel.getByText('Checkout logged a TypeError during the incident window.')).toBeVisible();
   }
   expect(investigation.diagnosis.patch_eligible).toBe(false);
 });
@@ -211,4 +213,62 @@ test('an incident reference is displayed, searchable, and opens its saved eviden
   const snapshot = await (await investigation).json();
   expect(snapshot.bundle.incident_reference).toBe(reference);
   expect(snapshot.captured_bundle_sha256).toMatch(/^[a-f0-9]{64}$/);
+});
+
+test('sandbox approver authorizes the exact recovery image', async ({ page }) => {
+  test.skip(process.env.OPSGUARDIAN_APPROVAL_DEMO !== '1', 'requires a pending recovery proposal');
+  await page.goto('/dashboard/');
+  await page.getByRole('button', { name: /High checkout error rate/ }).click();
+  const panel = page.getByRole('region', { name: 'Sandbox recovery' });
+  await expect(panel.getByText('Awaiting approval')).toBeVisible();
+  await expect(panel.getByText(/^sha256:[a-f0-9]{64}$/)).toBeVisible();
+  const token = panel.getByLabel('Sandbox approver token');
+  await token.fill('viewer cannot approve a manual recovery');
+  await panel.getByRole('button', { name: 'Approve this image' }).click();
+  await expect(panel.getByRole('alert')).toHaveText('This recovery action requires a different role');
+  await token.fill(readFileSync(new URL('../../../.local/recovery-approver-token', import.meta.url), 'utf8').trim());
+  await panel.getByRole('button', { name: 'Approve this image' }).click();
+  await expect(panel.getByText('Approved for local rollout')).toBeVisible();
+  await expect(page.getByText('Sandbox approver authorized the exact recovery image')).toBeVisible();
+});
+
+test('verified manual recovery renders the resolved incident and audit timeline', async ({ page }) => {
+  test.skip(process.env.OPSGUARDIAN_VERIFY_DEMO !== '1', 'requires a completed recovery');
+  await page.goto('/dashboard/');
+  await page.getByRole('button', { name: 'Closed incidents', exact: true }).click();
+  await page.getByRole('button', { name: /High checkout error rate.*RESOLVED/ }).click();
+  const panel = page.getByRole('region', { name: 'Sandbox recovery' });
+  await expect(panel.getByText('Recovery verified', { exact: true })).toBeVisible();
+  const detail = page.getByRole('region', { name: 'Incident details' });
+  await expect(detail.getByText('RESOLVED', { exact: true })).toBeVisible();
+  await expect(detail.getByText('Recovery verified against the approved image and fresh checkout telemetry')).toBeVisible();
+});
+
+test('open and closed queues share reference search and display the audit actor', async ({ page }) => {
+  test.skip(process.env.OPSGUARDIAN_HISTORY_DEMO !== '1', 'requires labeled closed history examples');
+  await page.goto('/dashboard/');
+  const list = page.getByRole('region', { name: 'Incident list' });
+  const open = page.getByRole('button', { name: 'Open incidents', exact: true });
+  const closed = page.getByRole('button', { name: 'Closed incidents', exact: true });
+  await expect(open).toHaveAttribute('aria-pressed', 'true');
+  await expect(list.getByRole('button', { name: /DETECTED/ }).first()).toBeVisible();
+  await expect(list.getByRole('button', { name: /ARCHIVED|RESOLVED/ })).toHaveCount(0);
+  await closed.click();
+  await expect(closed).toHaveAttribute('aria-pressed', 'true');
+  const example = list.getByRole('button', { name: /ARCHIVED.*Demo example/ }).first();
+  await expect(example).toBeVisible();
+  await expect(list.getByRole('button', { name: /DETECTED/ })).toHaveCount(0);
+  const reference = (await example.getByText(/^INC\d{3,19}$/).textContent()).trim();
+  await open.click();
+  await list.getByRole('searchbox').fill(reference.toLowerCase());
+  await expect(list.getByRole('listitem')).toHaveCount(1);
+  await example.click();
+  const detail = page.getByRole('region', { name: 'Incident details' });
+  await expect(detail.getByRole('heading', { name: 'Audit timeline' })).toBeVisible();
+  const archiveEvent = page.getByText('Synthetic example archived for the demo', { exact: true });
+  const entry = detail.getByRole('listitem').filter({ has: archiveEvent });
+  await archiveEvent.click();
+  await expect(entry.getByText('sandbox-fixture (service)', { exact: true })).toBeVisible();
+  await expect(entry.getByText('fixture', { exact: true })).toBeVisible();
+  await expect(entry.getByText('Correlation ID', { exact: true })).toBeVisible();
 });

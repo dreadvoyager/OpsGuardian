@@ -13,6 +13,7 @@ __pycache__/
 htmlcov/
 dist/
 build/
+!evidence/build/
 *.egg-info/
 evidence/tests/*.log
 evidence/tests/*.xml

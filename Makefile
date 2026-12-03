@@ -3,7 +3,7 @@ VENV := .venv
 PYTHON := $(VENV)/bin/python
 PIP := $(VENV)/bin/pip
 
-.PHONY: help bootstrap lint test migrate up down smoke demo-healthy demo-fault integration e2e security benchmark evidence
+.PHONY: help bootstrap lint test migrate up down smoke demo-up demo-history demo-healthy demo-fault integration e2e security benchmark evidence
 
 help:
 	@awk 'BEGIN {FS = ":.*## "}; /^[a-zA-Z_-]+:.*## / {printf "%-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -32,6 +32,12 @@ down: ## Stop services without deleting persistent data
 
 smoke: ## Check control-plane, checkout, and Prometheus endpoints
 	./scripts/smoke.sh
+
+demo-up: ## Start the local incident and manual recovery demo with synthetic data
+	sh scripts/demo-up.sh
+
+demo-history: ## Add six labeled examples to the closed sandbox incident queue
+	sh scripts/demo-up.sh history
 
 demo-healthy: ## Start healthy deterministic checkout fixture
 	docker compose up -d --build checkout prometheus

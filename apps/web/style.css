@@ -62,6 +62,11 @@
   }
   .hero-action { @apply border-transparent bg-teal-300 text-[#102b36] hover:bg-teal-200 disabled:bg-teal-200 disabled:text-[#234653]; }
   .type-filters { @apply mt-3 flex flex-wrap gap-1.5; }
+  .incident-queues { @apply mt-3 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1; }
+  .incident-queues button {
+    @apply flex min-h-11 items-center justify-center gap-2 rounded-lg px-2 py-2 text-sm font-semibold text-slate-600 transition-colors hover:bg-white hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600;
+  }
+  .incident-queues button[aria-pressed="true"] { @apply bg-white text-indigo-800 shadow-sm; }
   .type-filters button {
     @apply min-h-8 rounded-md px-2.5 py-1.5 text-sm font-medium text-slate-600
       transition-colors hover:bg-slate-100 hover:text-slate-950 aria-pressed:bg-teal-100 aria-pressed:text-teal-950;

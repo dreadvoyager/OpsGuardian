@@ -100,13 +100,17 @@ The scoped investigation view uses fixed historical Prometheus queries and a rul
 
 [Log correlation acceptance evidence](evidence/tests/m3-log-correlation.md) covers the producer, trust-boundary checks, saved snapshot, and dashboard on a separate sandbox stack.
 
-### M4 — Review and recover (`planned`)
+### M4 — Review and recover (`in_progress`)
 
 Tickets: OG-10–12. Dependencies: M3 validated immutable proposal.
 
 Deliverables: service-scoped RBAC, hash/version/expiry-bound approvals, idempotent trusted draft-PR publisher, protected CI/release callbacks, verifier, rollback request.
 
 Acceptance: AT-09–15 and AT-17; one PR per logical approval, stale/unauthorized actions blocked, healthy exact artifact resolves, unhealthy/missing data does not, approved rollback verifies.
+
+The local manual remediation path has a durable approval ledger, distinct sandbox roles, a one-time exact-image grant, and an independently checked recovery window. A real sandbox checkout alert reached verified recovery. GitHub publication, protected release credentials, and an operational rollback path remain gated. [Local recovery design](docs/adr/0004-local-manual-recovery.md) · [Verification](evidence/tests/m4-local-recovery.md)
+
+The local dashboard now has separate open and closed incident queues and a service-scoped audit timeline. Local demo consolidation preserved the underlying incident and evidence records. [Queue and audit verification](evidence/tests/m4-incident-queues.md)
 
 ### M5 — Hardening (`planned`)
 
@@ -124,13 +128,17 @@ Deliverables: reviewed Terraform sandbox, immutable deployment, restore smoke, l
 
 Acceptance: AT-18, AT-20, AT-21. If authorization or capability is missing, mark blocked/unverified; never bypass it.
 
-### M7 — Demo and handover (`planned`)
+A local dump and restore reproduced the resolved incident, recovery status, timeline, and schema in an isolated PostgreSQL instance. One run recorded time to detection and recovery. The broader fixture benchmark and cloud acceptance still require their own runs. [Restore evidence](evidence/tests/m6-local-restore.md)
+
+### M7 — Demo and handover (`in_progress`)
 
 Dependencies: M6 or an honestly disclosed local-only result.
 
 Deliverables: rehearsed reset-to-recovery demo, labeled fallback recording/artifacts, postmortem, runbooks, known limitations, and the final challenge submission.
 
 Acceptance: primary path reproduced from reset. Verify the public GitHub repository contains source, commit history, `AGENTS.md`, and tests, with confidential employer code, customer data, and credentials excluded. Submit a Codex evidence pack covering all eight stages, capabilities, and models used, plus a verified live project URL or runnable release with setup instructions tested from a fresh checkout.
+
+The runnable local archive passed setup from a fresh extraction and the working local dashboard shows the resolved checkout incident. The GitHub repository is public. The recovery revision and its corrected test suite still require a published verification run. [Local release evidence](evidence/build/sandbox-release.md)
 
 ## Dependency chain
 

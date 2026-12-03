@@ -1,24 +1,26 @@
 # OpsGuardian
 
-OpsGuardian is a sandbox project for incident response, with the goal of taking a service regression from detection through human-approved remediation and verified recovery.
+OpsGuardian detects synthetic checkout failures, collects evidence, and guides an operator through an approved recovery on a local sandbox. Run `make demo-up` to start the dashboard and its dependencies. [Full demo walkthrough](docs/demo.md)
 
 ## Architecture and implementation status
 
-![OpsGuardian architecture. Prometheus and Alertmanager detect checkout incidents, and the OpenTelemetry Collector sends checkout errors to Loki. The investigation worker saves scoped evidence for the dashboard. Dashed boxes show planned deployment evidence, patch validation, approvals, and recovery.](docs/architecture/opsguardian-flow.svg)
+![OpsGuardian architecture. Prometheus and Alertmanager detect checkout incidents, and the OpenTelemetry Collector sends checkout errors to Loki. The investigation worker saves scoped evidence for the dashboard. The local recovery path binds approval to an image before the controller rolls it out and verifies health. Dashed boxes show planned provenance, live patch validation, and protected release.](docs/architecture/opsguardian-flow.svg)
 
 **M0–M2 are complete locally, and M3 is in progress.** A synthetic checkout failure produces a durable PostgreSQL incident and updates the dashboard without a reload. Open its **Investigation** panel to see the alert receipt, a historical Prometheus sample, and a correlated checkout error from Loki when those sources are available. [M3 log correlation evidence](evidence/tests/m3-log-correlation.md)
 
 | Area | Working today | Remaining work |
 | --- | --- | --- |
 | Detection and storage | Sandbox rules for checkout errors, high latency, and lost telemetry. Alertmanager delivers alerts to FastAPI, and PostgreSQL and Redis Streams store and relay incident events | Add operational replay tooling and consumer lag monitoring |
-| Operator dashboard | React and Tailwind dashboard, service-scoped incident API, live SSE timeline with reconnect and polling fallback | Add diagnosis, patch, approval and recovery views, and shared-environment identity |
+| Operator dashboard | React and Tailwind dashboard, service-scoped incident API, live timeline, and sandbox approval and recovery panel | Add live patch review and shared-environment identity |
 | Evidence and diagnosis | A Redis Streams consumer saves the first bounded investigation snapshot. The scoped dashboard shows the receipt, historical Prometheus sample, and correlated checkout error when available | Verify deployment revisions and enable model diagnosis |
-| Remediation and recovery | Checkout patch path, size, and credential checks. A trusted test fixture independently fails on the Git base and passes after applying the checked diff | Verified isolation for live Codex candidates, approval and release controls, recovery verification, and rollback |
-| Delivery | Local Docker Compose and GitHub Actions workflow | Terraform sandbox deployment, live URL or verified runnable release, benchmark, and final evidence pack |
+| Remediation and recovery | Trusted red-to-green patch test fixture. The manual recovery path requires a one-use, exact-image sandbox approval before rollout and checks health before resolving the incident | Isolated live Codex candidates, protected hosted release, and executed rollback |
+| Delivery | Local Docker Compose demo and GitHub Actions workflow | Verify a hosted sandbox, provider controls, and the full acceptance matrix |
 
 The handover defines 16 functional requirements and 21 acceptance tests. The [milestone plan](PLANS.md) maps the MVP requirements and acceptance tests to delivery stages. The [evidence index](evidence/INDEX.md) tracks what has actually been verified for the challenge.
 
 ## Run the local stack
+
+For the full dashboard workflow, use `make demo-up`. It sets up the synthetic service registry, local credentials, log correlation, and sandbox approvals. [Demo instructions](docs/demo.md)
 
 Install Docker Engine or Docker Desktop with Compose v2, Make, and curl. Ports `8000`, `8080`, and `9090` must be available. Run these commands from the repository root:
 
@@ -116,7 +118,9 @@ docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U opsguardian -d opsgua
   < scripts/seed-local-incidents.sql
 ```
 
-Open the [local dashboard](http://127.0.0.1:8080/dashboard/) and sign in as `viewer` with the contents of `.local/dashboard-token`. The dashboard shows only the configured sandbox service. Use the **All types**, **Errors**, **Latency**, and **Telemetry** filters above the list. Search for a full incident ID or filter the current page by other text. Select an incident to view its timeline, then expand **Investigation** to review its evidence. On mobile, use the navigation button in the header. The live indicator reports stream or polling status, and new events briefly highlight their incident row. A separate Alertmanager token authenticates ingestion.
+Open the [local dashboard](http://127.0.0.1:8080/dashboard/) and sign in as `viewer` with the contents of `.local/dashboard-token`. **Open incidents** shows work in progress. **Closed incidents** includes verified resolutions and archived history, with each state labeled. The **Errors**, **Latency**, and **Telemetry** filters work in either queue. A full incident ID searches both queues. Select an incident to see its audit timeline, including the actor, time, decision, and correlation ID where recorded. Expand **Investigation** to review its evidence.
+
+Run `make demo-history` after setup to add six clearly labeled archived examples. The command can be repeated safely. Live monitoring and verified recoveries retain their own audit records.
 
 To run the incident stack without log evidence, omit `-f compose.logs.yaml`. When the overlay is enabled, Compose waits for Loki before starting the collector. After startup, send one warm-up fault request and wait for at least one scrape before starting paced traffic. Then send 100 failing requests using the same payload:
 

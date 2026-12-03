@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="720" height="786" viewBox="0 0 720 786" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="914" viewBox="0 0 720 914" role="img" aria-labelledby="title desc">
   <title id="title">OpsGuardian incident architecture</title>
-  <desc id="desc">Solid boxes show locally verified components. Dashed boxes show planned components and the recovery feedback loop.</desc>
+  <desc id="desc">Solid boxes show locally verified components, including manual approval and recovery. Dashed boxes show the planned automated patch and protected release path.</desc>
   <defs>
     <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
       <path d="M1 1L7 4L1 7" fill="none" stroke="#526780" stroke-width="1.5"/>
@@ -17,7 +17,7 @@
       .pending { stroke-dasharray: 5 4; }
     </style>
   </defs>
-  <rect x="1" y="1" width="718" height="784" rx="20" fill="#fbfdff" stroke="#d4dfec"/>
+  <rect x="1" y="1" width="718" height="912" rx="20" fill="#fbfdff" stroke="#d4dfec"/>
   <text x="32" y="46" class="title">OpsGuardian incident architecture</text>
   <rect x="33" y="65" width="16" height="13" rx="3" class="live"/>
   <text x="57" y="76" class="legend">Verified locally</text>
@@ -40,6 +40,9 @@
     <path class="pending" d="M350 576V603"/>
     <path class="pending" d="M350 659V686"/>
     <path class="pending" d="M533 720H680V217H438"/>
+    <path d="M167 478H24V853H49"/>
+    <path d="M245 853H264"/>
+    <path d="M456 853H475"/>
   </g>
 
   <g text-anchor="middle">
@@ -83,5 +86,15 @@
     <text x="350" y="712" class="name">Recovery verification</text>
     <text x="350" y="731" class="detail">Check deployed version and telemetry</text>
     <text x="350" y="748" class="detail">Resolve or request separately approved rollback</text>
+
+    <rect x="49" y="817" width="196" height="72" rx="10" class="live"/>
+    <text x="147" y="845" class="name">Manual approval</text>
+    <text x="147" y="867" class="detail">Exact image and version</text>
+    <rect x="264" y="817" width="192" height="72" rx="10" class="live"/>
+    <text x="360" y="845" class="name">Local controller</text>
+    <text x="360" y="867" class="detail">Apply approved profile</text>
+    <rect x="475" y="817" width="196" height="72" rx="10" class="live"/>
+    <text x="573" y="845" class="name">Verify and resolve</text>
+    <text x="573" y="867" class="detail">Fresh telemetry for 30 s</text>
   </g>
 </svg>

@@ -290,3 +290,33 @@ def test_postgres_atomic_ingress_and_concurrent_replays(
             item["reference"] for item in client.get("/api/v1/incidents", auth=auth).json()["items"]
         }
         assert len(references) == 3 and reference in references
+        with engine.begin() as connection:
+            connection.execute(
+                text("UPDATE incidents SET state='ARCHIVED', archived_at=now() WHERE id=:id"),
+                {"id": incident_id},
+            )
+        closed = client.get("/api/v1/incidents?lifecycle=closed", auth=auth).json()["items"]
+        assert [(item["reference"], item["state"]) for item in closed] == [(reference, "ARCHIVED")]
+        assert closed[0]["closed_at"] is not None
+        assert client.get("/api/v1/incidents?lifecycle=open", auth=auth).json()["items"] == [
+            item
+            for item in client.get("/api/v1/incidents", auth=auth).json()["items"]
+            if item["closed_at"] is None
+        ]
+        first_event = client.get(path, auth=auth).json()["items"][0]
+        assert (
+            first_event["actor_id"],
+            first_event["decision"],
+            first_event["correlation_id"],
+        ) == (
+            "alertmanager",
+            "accepted",
+            str(incident_id),
+        )
+        body["alerts"][0].update(status="firing", startsAt="2026-12-03T12:05:00Z")
+        assert client.post(PATH, headers=HEADERS, json=body).json()["accepted"] == 1
+        open_errors = client.get(
+            "/api/v1/incidents?lifecycle=open&rule_id=high_5xx", auth=auth
+        ).json()["items"]
+        assert [item["state"] for item in open_errors] == ["DETECTED"]
+        assert open_errors[0]["reference"] != reference

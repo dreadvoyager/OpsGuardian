@@ -10,6 +10,7 @@ from apps.api.app.config import Settings, get_settings
 from apps.api.app.incidents import dashboard_dist
 from apps.api.app.incidents import router as incident_router
 from apps.api.app.investigation import router as investigation_router
+from apps.api.app.recovery import router as recovery_router
 
 
 class LiveStatus(BaseModel):
@@ -43,6 +44,7 @@ def create_app() -> FastAPI:
     application.include_router(alert_router)
     application.include_router(incident_router)
     application.include_router(investigation_router)
+    application.include_router(recovery_router)
     assets = dashboard_dist / "assets"
     if assets.is_dir():
         application.mount(
