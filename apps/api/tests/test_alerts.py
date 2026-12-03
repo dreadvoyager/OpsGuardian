@@ -86,6 +86,22 @@ def test_rejects_oversized_and_unknown_schema(client: TestClient) -> None:
     assert response.status_code == 422
 
 
+def test_alert_rule_names_and_severities_cannot_be_mixed(client: TestClient) -> None:
+    body = delivery()
+    body["alerts"][0]["labels"]["rule_id"] = "telemetry_unavailable"
+    with patch("apps.api.app.alerts.persist_delivery") as persist:
+        assert client.post(PATH, json=body, headers=HEADERS).status_code == 422
+    persist.assert_not_called()
+
+
+def test_demo_alert_cannot_target_a_non_sandbox_environment(client: TestClient) -> None:
+    body = delivery()
+    body["alerts"][0]["labels"]["environment"] = "production"
+    with patch("apps.api.app.alerts.persist_delivery") as persist:
+        assert client.post(PATH, json=body, headers=HEADERS).status_code == 422
+    persist.assert_not_called()
+
+
 def test_file_credentials_take_precedence_and_fail_closed(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -218,3 +234,18 @@ def test_postgres_atomic_ingress_and_concurrent_replays(
         with patch("apps.api.app.incidents.monotonic", side_effect=[0, 31]):
             response = client.get("/api/v1/events", auth=auth)
         assert "event: incident" not in response.text
+
+        monkeypatch.setenv("DASHBOARD_SERVICE", service)
+        for rule_id, alertname, severity in (
+            ("high_latency", "CheckoutHighLatencyDemo", "SEV2"),
+            ("telemetry_unavailable", "CheckoutTelemetryUnavailableDemo", "SEV3"),
+        ):
+            alert = delivery()
+            alert["alerts"][0]["labels"].update(
+                service=service, rule_id=rule_id, alertname=alertname, severity=severity
+            )
+            assert client.post(PATH, headers=HEADERS, json=alert).json()["accepted"] == 1
+            assert client.post(PATH, headers=HEADERS, json=alert).json()["duplicates"] == 1
+            rows = client.get(f"/api/v1/incidents?rule_id={rule_id}", auth=auth).json()["items"]
+            assert [(row["rule_id"], row["severity"]) for row in rows] == [(rule_id, severity)]
+        assert len(client.get("/api/v1/incidents", auth=auth).json()["items"]) == 3

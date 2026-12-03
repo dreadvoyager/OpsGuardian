@@ -9,7 +9,7 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import AwareDatetime, BaseModel, Field, ValidationError
+from pydantic import AwareDatetime, BaseModel, Field, ValidationError, model_validator
 from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -17,15 +17,32 @@ from apps.api.app.config import get_settings
 
 router = APIRouter()
 MAX_BODY = 65_536
+RuleId = Literal["high_5xx", "high_latency", "telemetry_unavailable"]
+RULES = {
+    "high_5xx": ("CheckoutHigh5xxDemo", "SEV2", "Checkout high 5xx alert received"),
+    "high_latency": ("CheckoutHighLatencyDemo", "SEV2", "Checkout latency alert received"),
+    "telemetry_unavailable": (
+        "CheckoutTelemetryUnavailableDemo",
+        "SEV3",
+        "Checkout telemetry unavailable",
+    ),
+}
 
 
 class AlertLabels(BaseModel):
     service: str = Field(min_length=1, max_length=100)
-    environment: str = Field(min_length=1, max_length=50)
-    alertname: Literal["CheckoutHigh5xxDemo"]
-    rule_id: Literal["high_5xx"]
-    severity: Literal["SEV2"]
+    environment: Literal["sandbox"]
+    alertname: str = Field(max_length=64)
+    rule_id: RuleId
+    severity: Literal["SEV2", "SEV3"]
     profile: Literal["accelerated-demo"]
+
+    @model_validator(mode="after")
+    def validate_rule_labels(self) -> "AlertLabels":
+        alert_name, severity, _ = RULES[self.rule_id]
+        if (self.alertname, self.severity) != (alert_name, severity):
+            raise ValueError("alert name or severity does not match registered rule")
+        return self
 
 
 class Alert(BaseModel):
@@ -117,7 +134,7 @@ def record_alert(connection: Connection, alert: Alert) -> bool:
 
     # Monitoring resolution is evidence only. Recovery owns the incident state.
     if alert.status == "firing":
-        record_firing(connection, service_id, fingerprint, starts_at, now, external_id)
+        record_firing(connection, service_id, fingerprint, starts_at, now, external_id, labels)
     return True
 
 
@@ -128,13 +145,14 @@ def record_firing(
     starts_at: datetime,
     now: datetime,
     external_id: str,
+    labels: AlertLabels,
 ) -> None:
     incident_id, version = connection.execute(
         text("""
             INSERT INTO incidents
                 (id, service_id, fingerprint, rule_id, severity, state, state_version,
                  opened_at, last_seen_at, occurrences)
-            VALUES (:id, :service_id, :fingerprint, 'high_5xx', 'SEV2', 'DETECTED', 1,
+            VALUES (:id, :service_id, :fingerprint, :rule_id, :severity, 'DETECTED', 1,
                     :now, :starts_at, 1)
             ON CONFLICT (fingerprint) WHERE resolved_at IS NULL DO UPDATE SET
                 occurrences = incidents.occurrences + 1,
@@ -148,6 +166,8 @@ def record_firing(
             "fingerprint": fingerprint,
             "now": now,
             "starts_at": starts_at,
+            "rule_id": labels.rule_id,
+            "severity": labels.severity,
         },
     ).one()
     event_type = "incident.detected" if version == 1 else "incident.updated"
@@ -159,11 +179,12 @@ def record_firing(
         "now": now,
         "external_id": external_id,
         "incident_key": str(incident_id),
+        "summary": RULES[labels.rule_id][2],
     }
     connection.execute(
         text("""
             INSERT INTO incident_events (incident_id, seq, event_type, occurred_at, summary)
-            VALUES (:incident_id, :version, :event_type, :now, 'Checkout high 5xx alert received')
+            VALUES (:incident_id, :version, :event_type, :now, :summary)
         """),
         values,
     )
@@ -195,6 +216,8 @@ def record_firing(
                     "state_version": version,
                     "occurred_at": now.isoformat(),
                     "causation_id": external_id,
+                    "rule_id": labels.rule_id,
+                    "severity": labels.severity,
                 }
             ),
         },

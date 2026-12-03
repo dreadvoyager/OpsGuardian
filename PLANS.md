@@ -86,6 +86,8 @@ Implemented sandbox-only Alertmanager ingress, a registered-service check, atomi
 
 Verification: AT-01–04 have local evidence. One browser run showed a real checkout fault as exactly one incident about 16 seconds after fault traffic began. Concurrent replay, API restart, cross-service access restrictions, and SSE resume passed. Hosted CI on this revision is pending. [M2 ingress evidence](evidence/tests/m2-ingress.md) · [M2 dashboard evidence](evidence/tests/m2-dashboard.md)
 
+Sandbox extension: the incident menu now includes error rate, latency, and telemetry loss. These scenarios exercise the detection and viewing path. The primary repair scenario remains the checkout 5xx regression. [Incident-type evidence](evidence/tests/m2-incident-types.md)
+
 ### M3 — Diagnose and patch (`planned`)
 
 Tickets: OG-06, OG-08, OG-09. Dependencies: M2 incident/evidence contract.

@@ -18,7 +18,7 @@ from sqlalchemy import Engine, RowMapping, text
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 
-from apps.api.app.alerts import alert_engine
+from apps.api.app.alerts import RuleId, alert_engine
 from apps.api.app.config import get_settings
 
 router = APIRouter()
@@ -128,6 +128,7 @@ def list_incidents(
     service_id: UUID | None = None,
     cursor: UUID | None = None,
     limit: PageLimit = 25,
+    rule_id: RuleId | None = None,
 ) -> IncidentPage:
     if cursor is not None:
         get_incident(cursor, service)
@@ -136,6 +137,7 @@ def list_incidents(
         + """
         AND (CAST(:state AS text) IS NULL OR i.state = :state)
         AND (CAST(:service_id AS uuid) IS NULL OR i.service_id = :service_id)
+        AND (CAST(:rule_id AS text) IS NULL OR i.rule_id = :rule_id)
         AND (CAST(:cursor AS uuid) IS NULL OR (i.opened_at, i.id) <
              (SELECT opened_at, id FROM incidents WHERE id = :cursor))
         ORDER BY i.opened_at DESC, i.id DESC LIMIT :limit
@@ -145,6 +147,7 @@ def list_incidents(
         service_id=service_id,
         cursor=cursor,
         limit=limit + 1,
+        rule_id=rule_id,
     )
     items = [Incident.model_validate(row) for row in rows[:limit]]
     return IncidentPage(items=items, next_cursor=items[-1].id if len(rows) > limit else None)

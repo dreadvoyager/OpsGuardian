@@ -46,3 +46,123 @@ test('a real checkout fault reaches the open incident dashboard and timeline', a
   expect(status.ok()).toBeTruthy();
   expect((await status.json()).items).toHaveLength(1);
 });
+
+test('dashboard interactions expose loading, filtering, and timeline details', async ({ page }) => {
+  let releaseList;
+  let listGate = new Promise((resolve) => { releaseList = resolve; });
+  await page.route(/\/api\/v1\/incidents(?:\?.*)?$/, async (route) => {
+    await listGate;
+    await route.continue();
+  });
+  await page.goto('/dashboard/');
+  await expect(page.getByText('Loading incidents…', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Refreshing…' })).toBeDisabled();
+  releaseList();
+
+  const incident = page.getByRole('button', { name: /High checkout error rate/ });
+  await expect(incident).toBeVisible();
+  const type = page.getByRole('group', { name: 'Incident type' });
+  await type.getByRole('button', { name: 'Errors' }).click();
+  await expect(incident).toBeVisible();
+  const filter = page.getByRole('searchbox', { name: 'Filter incidents on this page' });
+  await filter.fill('missing synthetic value');
+  await expect(incident).toHaveCount(0);
+  await expect(page.getByText('No incidents match this filter.')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear filter' }).click();
+  await expect(incident).toBeVisible();
+
+  let releaseTimeline;
+  const timelineGate = new Promise((resolve) => { releaseTimeline = resolve; });
+  await page.route(/\/api\/v1\/incidents\/[^/]+\/timeline\?/, async (route) => {
+    await timelineGate;
+    await route.continue();
+  });
+  await incident.click();
+  await expect(page.getByText('Loading timeline…', { exact: true })).toBeVisible();
+  releaseTimeline();
+  await page.getByText('Checkout high 5xx alert received').first().click();
+  await expect(page.getByText('incident.detected', { exact: true })).toBeVisible();
+  await page.getByText('Checkout high 5xx alert received').first().click();
+  await expect(page.getByText('incident.detected', { exact: true })).toBeHidden();
+
+  await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toBeEnabled();
+  listGate = new Promise((resolve) => { releaseList = resolve; });
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Refreshing…' })).toBeDisabled();
+  await expect(incident).toBeVisible();
+  releaseList();
+  await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toBeEnabled();
+});
+
+test('dashboard menu filters persisted incident types', async ({ page }) => {
+  test.skip(process.env.OPSGUARDIAN_ALL_TYPES !== '1', 'requires all three sandbox incidents');
+  await page.goto('/dashboard/');
+  const menu = page.getByRole('group', { name: 'Incident type' });
+  const list = page.getByRole('region', { name: 'Incident list' });
+  const types = [
+    ['Errors', 'High checkout error rate'],
+    ['Latency', 'High checkout latency'],
+    ['Telemetry', 'Checkout telemetry unavailable'],
+  ];
+  for (const [filter, title] of types) {
+    const button = menu.getByRole('button', { name: filter, exact: true });
+    await button.click();
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    await expect(list.getByRole('listitem')).toHaveCount(1);
+    await expect(list.getByRole('button', { name: new RegExp(title) })).toBeVisible();
+  }
+  await menu.getByRole('button', { name: 'All types' }).click();
+  await expect(list.getByRole('listitem')).toHaveCount(3);
+});
+
+test('workspace navigation adapts to mobile and respects reduced motion', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/dashboard/');
+
+  const navigation = page.getByRole('navigation', { name: 'Dashboard tools', includeHidden: true });
+  await expect(navigation).toBeHidden();
+  const toggle = page.getByRole('button', { name: 'Open navigation' });
+  await toggle.focus();
+  await toggle.press('Enter');
+  await expect(toggle.or(page.getByRole('button', { name: 'Close navigation' })))
+    .toHaveAttribute('aria-expanded', 'true');
+  await expect(navigation.getByRole('link', { name: 'Prometheus alerts' })).toBeVisible();
+  await page.getByRole('button', { name: 'Close navigation' }).click();
+  await expect(navigation).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const hero = page.getByRole('heading', { name: 'Incidents', exact: true });
+  expect(await hero.evaluate((node) => getComputedStyle(node.closest('header')).animationName))
+    .toBe('none');
+
+  await page.setViewportSize({ width: 1200, height: 820 });
+  await expect(navigation.getByRole('link', { name: 'Scrape targets' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open navigation' })).toBeHidden();
+});
+
+test('live incident notifications highlight the matching row briefly', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.EventSource = class extends window.EventSource {
+      constructor(...args) {
+        super(...args);
+        window.testIncidentStream = this;
+      }
+    };
+  });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/dashboard/');
+  await expect(page.getByRole('status').filter({ hasText: 'Live updates' })).toBeVisible();
+  const row = page.getByRole('button', { name: /High checkout error rate/ });
+  await expect(row).toBeVisible();
+  const response = await page.request.get('/api/v1/incidents?rule_id=high_5xx');
+  expect(response.ok()).toBeTruthy();
+  const id = (await response.json()).items[0].id;
+  await page.evaluate((incidentId) => {
+    window.testIncidentStream.dispatchEvent(new MessageEvent('incident', {
+      data: JSON.stringify({ incident_id: incidentId }),
+    }));
+  }, id);
+  await expect(row).toHaveAttribute('data-updated', 'true');
+  expect(await row.evaluate((node) => getComputedStyle(node).animationName)).toBe('incident-update');
+  await expect(row).toHaveAttribute('data-updated', 'false');
+});

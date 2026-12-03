@@ -1,10 +1,155 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import {
+  Activity, AlertTriangle, ChevronDown, ChevronRight, CircleDot, Clock3, ExternalLink,
+  LayoutGrid, ListFilter, LoaderCircle, Menu, Radio, RefreshCw, Search, Shield, WifiOff, X,
+} from 'lucide-react';
 import './style.css';
 
 const api = '/api/v1';
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
 const formatTime = (value) => dateFormat.format(new Date(value));
+const incidentTypes = [
+  { id: '', label: 'All incidents', filter: 'All types', icon: LayoutGrid },
+  { id: 'high_5xx', label: 'High checkout error rate', filter: 'Errors', icon: AlertTriangle },
+  { id: 'high_latency', label: 'High checkout latency', filter: 'Latency', icon: Clock3 },
+  { id: 'telemetry_unavailable', label: 'Checkout telemetry unavailable', filter: 'Telemetry', icon: WifiOff },
+];
+const incidentTitle = (incident) => (
+  incidentTypes.find(({ id }) => id === incident.rule_id)?.label ?? incident.rule_id
+);
+
+function WorkspaceNavigation() {
+  const [open, setOpen] = useState(false);
+  return (
+    <aside className="workspace-rail">
+      <div className="workspace-brand">
+        <a className="brand-link" href="/dashboard/">
+          <span className="brand-mark"><Shield size={20} aria-hidden="true" /></span>
+          <span>OpsGuardian</span>
+        </a>
+        <button
+          className="mobile-menu"
+          aria-label={open ? 'Close navigation' : 'Open navigation'}
+          aria-expanded={open}
+          aria-controls="workspace-nav"
+          onClick={() => setOpen((value) => !value)}
+        >
+          {open ? <X size={21} aria-hidden="true" /> : <Menu size={21} aria-hidden="true" />}
+        </button>
+      </div>
+      <nav id="workspace-nav" aria-label="Dashboard tools" className="workspace-nav" data-open={open}>
+        <a className="nav-link" href="/dashboard/" aria-current="page">
+          <LayoutGrid size={18} aria-hidden="true" /> Incidents
+        </a>
+        <div className="nav-group">
+          <p className="nav-label">Monitoring</p>
+          <a className="nav-link" href="http://127.0.0.1:9090/alerts">
+            <Radio size={17} aria-hidden="true" /> Prometheus alerts
+            <ExternalLink className="nav-external" size={13} aria-hidden="true" />
+          </a>
+          <a className="nav-link" href="http://127.0.0.1:9090/targets">
+            <Activity size={17} aria-hidden="true" /> Scrape targets
+            <ExternalLink className="nav-external" size={13} aria-hidden="true" />
+          </a>
+        </div>
+      </nav>
+    </aside>
+  );
+}
+
+function LiveHeader({ online, lastUpdated, loading, refresh }) {
+  return (
+    <header className="live-header">
+      <div className="signal-rings" data-live={online} aria-hidden="true">
+        <span /><span /><span />
+      </div>
+      <div className="live-header-content">
+        <p className="stream-status" role="status" data-live={online}>
+          <span className="stream-dot" aria-hidden="true" />
+          Sandbox <span aria-hidden="true">·</span> {online ? 'Live updates' : 'Polling every 5s'}
+        </p>
+        <h1>Incidents</h1>
+        <p className="live-description">Monitor checkout alerts and trace what happened.</p>
+        <div className="live-actions">
+          <button className="action hero-action" disabled={loading} onClick={refresh}>
+            {loading ? <Spinner /> : <RefreshCw size={16} aria-hidden="true" />}
+            {loading ? 'Refreshing…' : 'Refresh'}
+          </button>
+          {lastUpdated && <span>
+            Last updated <time dateTime={lastUpdated.toISOString()}>{lastUpdated.toLocaleTimeString()}</time>
+          </span>}
+        </div>
+      </div>
+    </header>
+  );
+}
+
+function IncidentRow({ incident, active, updated, select }) {
+  const Icon = incidentTypes.find(({ id }) => id === incident.rule_id)?.icon ?? AlertTriangle;
+  return (
+    <li className="incident-list-item">
+      <button
+        className="incident-row"
+        aria-pressed={active}
+        data-updated={updated}
+        onClick={select}
+      >
+        <span className="incident-icon" data-type={incident.rule_id}><Icon size={18} aria-hidden="true" /></span>
+        <span className="incident-caption">
+          <span className="block break-words font-semibold">{incidentTitle(incident)}</span>
+          <span className="incident-meta">{incident.service} <span aria-hidden="true">·</span> {incident.state}</span>
+          <time className="incident-meta" dateTime={incident.opened_at}>{formatTime(incident.opened_at)}</time>
+        </span>
+        <span className="incident-trailing">
+          <span className="severity" data-severity={incident.severity}>{incident.severity}</span>
+          <ChevronRight size={16} className="incident-chevron" aria-hidden="true" />
+        </span>
+      </button>
+    </li>
+  );
+}
+
+function Spinner() {
+  return <LoaderCircle size={17} className="motion-safe:animate-spin" aria-hidden="true" />;
+}
+
+function LoadingPanel({ label }) {
+  return (
+    <div className="space-y-4 p-5">
+      <p role="status" className="flex items-center gap-2 text-sm font-medium text-indigo-700">
+        <Spinner /> {label}
+      </p>
+      <div aria-hidden="true" className="space-y-3 motion-safe:animate-pulse">
+        <div className="h-3 w-2/3 rounded bg-slate-200" />
+        <div className="h-3 w-2/5 rounded bg-slate-200" />
+      </div>
+    </div>
+  );
+}
+
+function TimelineEntry({ event }) {
+  return (
+    <li>
+      <details className="group">
+        <summary className="timeline-summary">
+          <CircleDot size={16} className="mt-0.5 shrink-0 text-indigo-600" aria-hidden="true" />
+          <span className="min-w-0 flex-1">
+            <span className="block font-medium">{event.summary}</span>
+            <time className="mt-1 block text-sm text-slate-600" dateTime={event.occurred_at}>
+              {formatTime(event.occurred_at)}
+            </time>
+          </span>
+          <ChevronDown size={17} className="shrink-0 text-slate-500 group-open:rotate-180" aria-hidden="true" />
+        </summary>
+        <dl className="mb-3 ml-6 grid gap-3 rounded-lg bg-slate-50 p-3 sm:grid-cols-2">
+          <div><dt>Event type</dt><dd>{event.event_type}</dd></div>
+          <div><dt>Sequence</dt><dd>{event.seq}</dd></div>
+        </dl>
+      </details>
+    </li>
+  );
+}
 
 async function get(path, signal) {
   const response = await fetch(path, { cache: 'no-store', signal });
@@ -23,9 +168,22 @@ function App() {
   const [error, setError] = useState(null);
   const [detailError, setDetailError] = useState(null);
   const [cursor, setCursor] = useState(null);
+  const [rule, setRule] = useState('');
+  const [query, setQuery] = useState('');
+  const [listLoading, setListLoading] = useState(true);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState(null);
+  const [updatedIncident, setUpdatedIncident] = useState(null);
+  const detailsPanel = useRef(null);
+  const search = query.trim().toLowerCase();
+  const visibleIncidents = page?.items.filter((incident) => (
+    [incidentTitle(incident), incident.service, incident.state, incident.severity]
+      .some((value) => value.toLowerCase().includes(search))
+  )) ?? [];
 
   useEffect(() => {
     let pending;
+    let highlightTimer;
     const update = () => {
       if (pending) return;
       pending = window.setTimeout(() => {
@@ -37,8 +195,25 @@ function App() {
     stream.onopen = () => { setOnline(true); update(); };
     stream.onerror = () => { setOnline(false); update(); };
     stream.addEventListener('unavailable', () => setOnline(false));
-    stream.addEventListener('incident', update);
-    return () => { stream.close(); window.clearTimeout(pending); };
+    stream.addEventListener('incident', (event) => {
+      // Keep the server authoritative. Stream messages only trigger a refresh and highlight.
+      try {
+        const { incident_id: id } = JSON.parse(event.data);
+        if (typeof id === 'string') {
+          setUpdatedIncident(id);
+          window.clearTimeout(highlightTimer);
+          highlightTimer = window.setTimeout(() => setUpdatedIncident(null), 1800);
+        }
+      } catch {
+        // A malformed notification still triggers a refresh from the incident API.
+      }
+      update();
+    });
+    return () => {
+      stream.close();
+      window.clearTimeout(pending);
+      window.clearTimeout(highlightTimer);
+    };
   }, []);
 
   useEffect(() => {
@@ -49,29 +224,40 @@ function App() {
 
   useEffect(() => {
     const request = new AbortController();
-    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
-    get(`${api}/incidents${query}`, request.signal).then((data) => {
+    const params = new URLSearchParams();
+    if (cursor) params.set('cursor', cursor);
+    if (rule) params.set('rule_id', rule);
+    setListLoading(true);
+    get(`${api}/incidents?${params}`, request.signal).then((data) => {
+      if (request.signal.aborted) return;
       setPage(data);
       setError(null);
+      setLastUpdated(new Date());
     }).catch((reason) => {
       if (!request.signal.aborted) setError(reason.message);
+    }).finally(() => {
+      if (!request.signal.aborted) setListLoading(false);
     });
     return () => request.abort();
-  }, [revision, cursor]);
+  }, [revision, cursor, rule]);
 
   useEffect(() => {
     if (!selected) return;
     const request = new AbortController();
     const incidentPath = `${api}/incidents/${encodeURIComponent(selected)}`;
+    setDetailLoading(true);
     Promise.all([
       get(incidentPath, request.signal),
       get(`${incidentPath}/timeline?cursor=${timelineCursor}`, request.signal),
     ]).then(([incident, events]) => {
+      if (request.signal.aborted) return;
       setDetail(incident);
       setTimeline(events);
       setDetailError(null);
     }).catch((reason) => {
       if (!request.signal.aborted) setDetailError(reason.message);
+    }).finally(() => {
+      if (!request.signal.aborted) setDetailLoading(false);
     });
     return () => request.abort();
   }, [selected, revision, timelineCursor]);
@@ -83,47 +269,56 @@ function App() {
     setTimeline(null);
     setTimelineCursor(0);
     setDetailError(null);
+    if (window.matchMedia('(max-width: 767px)').matches) {
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      detailsPanel.current?.scrollIntoView({ behavior: reducedMotion ? 'instant' : 'smooth' });
+    }
+  };
+
+  const changeType = (type) => {
+    if (type === rule) return;
+    setRule(type);
+    setCursor(null);
+    setPage(null);
+    setError(null);
+    setListLoading(true);
   };
 
   return (
-    <>
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-8">
-          <div className="flex items-center gap-3">
-            <span className="grid h-8 w-8 place-content-center rounded-lg bg-indigo-700 font-bold text-white" aria-hidden="true">O</span>
-            <span className="font-semibold tracking-tight">OpsGuardian</span>
-          </div>
-          <p className="text-sm font-medium text-slate-600" role="status">
-            Sandbox <span aria-hidden="true">·</span> {online ? 'Live updates' : 'Polling every 5s'}
-          </p>
-        </div>
-      </header>
-      <main className="mx-auto max-w-6xl px-5 py-9 sm:px-8">
-        <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Incidents</h1>
-            <p className="mt-2 text-slate-600">Checkout alerts and their recorded timelines</p>
-          </div>
-          <button className="action" onClick={() => refresh((value) => value + 1)}>Refresh</button>
-        </div>
+    <div className="workspace">
+      <WorkspaceNavigation />
+      <main className="workspace-main">
+        <LiveHeader online={online} lastUpdated={lastUpdated} loading={listLoading}
+          refresh={() => refresh((value) => value + 1)} />
         {error && <p role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-rose-950">{error}. Showing any previously loaded incidents.</p>}
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
-          <section aria-label="Incident list" className="panel">
-            <h2 className="border-b border-slate-200 px-5 py-4 text-lg font-semibold">Recent incidents</h2>
-            {!page && !error && <p role="status" className="p-5 text-slate-600">Loading incidents…</p>}
+        <div className="incident-grid">
+          <section aria-label="Incident list" aria-busy={listLoading} className="panel">
+            <div className="border-b border-slate-200 px-5 py-4">
+              <h2 className="flex items-center gap-2 text-lg font-semibold">
+                <ListFilter size={18} className="text-indigo-600" aria-hidden="true" /> Recent incidents
+              </h2>
+              <div className="type-filters" role="group" aria-label="Incident type">
+                {incidentTypes.map(({ id, filter }) => (
+                  <button key={id} aria-pressed={rule === id} onClick={() => changeType(id)}>{filter}</button>
+                ))}
+              </div>
+              <div className="filter-field mt-3">
+                <Search size={16} aria-hidden="true" />
+                <input aria-label="Filter incidents on this page" placeholder="Filter this page" type="search"
+                  value={query} onChange={(event) => setQuery(event.target.value)} />
+                {query && <button aria-label="Clear filter" type="button" onClick={() => setQuery('')}>
+                  <X size={17} aria-hidden="true" />
+                </button>}
+              </div>
+            </div>
+            {!page && !error && <LoadingPanel label="Loading incidents…" />}
             {page?.items.length === 0 && <p className="p-5 text-slate-600">No incidents recorded on this page.</p>}
-            <ul className="divide-y divide-slate-200">
-              {page?.items.map((incident) => (
-                <li key={incident.id}>
-                  <button className="incident-row w-full px-5 py-4 text-left" aria-pressed={selected === incident.id} onClick={() => choose(incident.id)}>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-semibold">{incident.rule_id === 'high_5xx' ? 'High checkout error rate' : incident.rule_id}</span>
-                      <span className="rounded-md bg-amber-100 px-2 py-1 text-sm font-semibold text-amber-950">{incident.severity}</span>
-                    </div>
-                    <p className="mt-1 text-sm text-slate-600">{incident.service} · {incident.state}</p>
-                    <p className="mt-2 text-sm text-slate-600">{formatTime(incident.opened_at)}</p>
-                  </button>
-                </li>
+            {page?.items.length > 0 && visibleIncidents.length === 0 &&
+              <p className="p-5 text-slate-600" role="status">No incidents match this filter.</p>}
+            <ul className="incident-list" key={rule}>
+              {visibleIncidents.map((incident) => (
+                <IncidentRow key={incident.id} incident={incident} active={selected === incident.id}
+                  updated={updatedIncident === incident.id} select={() => choose(incident.id)} />
               ))}
             </ul>
             {(cursor || page?.next_cursor) && <div className="flex flex-wrap gap-3 border-t border-slate-200 p-4">
@@ -131,24 +326,29 @@ function App() {
               {page?.next_cursor && <button className="action" onClick={() => setCursor(page.next_cursor)}>Older incidents</button>}
             </div>}
           </section>
-          <section aria-label="Incident details" className="panel">
-            <h2 className="border-b border-slate-200 px-5 py-4 text-lg font-semibold">Incident details</h2>
+          <section ref={detailsPanel} aria-label="Incident details"
+            aria-busy={selected !== null && detailLoading} className="panel details-panel">
+            <h2 className="flex items-center justify-between gap-2 border-b border-slate-200 px-5 py-4 text-lg font-semibold">
+              <span className="flex items-center gap-2"><Activity size={18} className="text-indigo-600" aria-hidden="true" /> Incident details</span>
+              {detail && detailLoading && <span className="text-indigo-700" role="status" aria-label="Updating details"><Spinner /></span>}
+            </h2>
             {detailError && <p role="alert" className="m-5 text-rose-900">{detailError}</p>}
-            {!selected && <p className="p-5 text-slate-600">Select an incident to inspect its timeline.</p>}
-            {selected && !detail && !detailError && <p role="status" className="p-5 text-slate-600">Loading timeline…</p>}
-            {detail && <div className="p-5">
-              <dl className="grid grid-cols-2 gap-4">
+            {!selected && <div className="details-empty">
+              <span className="empty-icon"><Activity size={26} aria-hidden="true" /></span>
+              <p className="font-semibold">Select an incident</p>
+              <p className="text-sm text-slate-600">Its status and timeline will appear here.</p>
+            </div>}
+            {selected && !detail && !detailError && <LoadingPanel label="Loading timeline…" />}
+            {detail && <div key={detail.id} className="detail-content p-5">
+              <dl className="detail-facts">
                 <div><dt>State</dt><dd>{detail.state}</dd></div>
                 <div><dt>Occurrences</dt><dd>{detail.occurrences}</dd></div>
                 <div><dt>Service</dt><dd>{detail.service}</dd></div>
                 <div><dt>Last seen</dt><dd>{formatTime(detail.last_seen_at)}</dd></div>
               </dl>
               <h3 className="mb-3 mt-6 font-semibold">Timeline</h3>
-              <ol className="divide-y divide-slate-200">
-                {timeline?.items.map((event) => <li className="py-3" key={event.id}>
-                  <p className="font-medium">{event.summary}</p>
-                  <p className="mt-1 text-sm text-slate-600">{formatTime(event.occurred_at)}</p>
-                </li>)}
+              <ol className="detail-timeline">
+                {timeline?.items.map((event) => <TimelineEntry key={event.id} event={event} />)}
               </ol>
               {(timelineCursor > 0 || timeline?.next_cursor) && <div className="mt-3 flex flex-wrap gap-3">
                 {timelineCursor > 0 && <button className="action" onClick={() => setTimelineCursor(0)}>First events</button>}
@@ -158,7 +358,7 @@ function App() {
           </section>
         </div>
       </main>
-    </>
+    </div>
   );
 }
 

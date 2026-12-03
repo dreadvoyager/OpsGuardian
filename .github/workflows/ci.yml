@@ -44,3 +44,8 @@ jobs:
       - run: .venv/bin/alembic upgrade head --sql > /tmp/migration.sql
       - run: docker compose config --quiet
       - run: docker compose -f compose.yaml -f compose.incidents.yaml --profile fault config --quiet
+      - name: Check sandbox alert rule fixtures
+        run: >-
+          docker run --rm --entrypoint /bin/promtool
+          --mount "type=bind,src=$PWD/observability/prometheus,dst=/rules,readonly"
+          prom/prometheus:v3.5.0 test rules /rules/rules.test.yml

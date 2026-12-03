@@ -18,3 +18,9 @@
 | Responsive browser smoke | Captured the dashboard at 1200 px and 390 px and checked for horizontal overflow at 390 px |
 
 These checks cover the local M2 exit gate. The dashboard uses a local, read-only service credential as described in [ADR 0003](../../docs/adr/0003-local-incident-access-and-relay.md). Hosted CI, shared-environment identity, downstream Redis consumption, long-run performance, and remediation remain pending.
+
+## Dashboard interaction follow-up
+
+The production frontend build and the targeted Chrome Playwright test passed on the rebuilt local stack. The test delayed real API responses to verify both loaders, filtered the loaded incident page and cleared the filter, expanded and collapsed a timeline event, and confirmed manual refresh kept the incident visible while the request was pending.
+
+The workspace redesign passed four targeted Chrome Playwright checks on the running demo. Coverage included the desktop navigation, the keyboard-operated mobile menu at 390 px, reduced motion, all three incident filters, timeline and refresh interactions, and the short animation on a matching live incident row. Desktop and mobile screenshots were visually inspected.

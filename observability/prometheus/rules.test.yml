@@ -1,0 +1,59 @@
+rule_files:
+  - rules.yml
+evaluation_interval: 2s
+tests:
+  - name: a never-started optional fixture does not page
+    interval: 2s
+    input_series:
+      - series: 'up{job="checkout",fixture="fault",instance="checkout-fault:8000"}'
+        values: '0x15'
+    alert_rule_test:
+      - eval_time: 20s
+        alertname: CheckoutTelemetryUnavailableDemo
+        exp_alerts: []
+  - name: loss of previously healthy fixture raises a telemetry incident
+    interval: 2s
+    input_series:
+      - series: 'up{job="checkout",fixture="fault",instance="checkout-fault:8000"}'
+        values: '1x4 0x10'
+    alert_rule_test:
+      - eval_time: 18s
+        alertname: CheckoutTelemetryUnavailableDemo
+        exp_alerts:
+          - exp_labels:
+              job: checkout
+              fixture: fault
+              instance: checkout-fault:8000
+              service: checkout-demo-fault
+              environment: sandbox
+              severity: SEV3
+              profile: accelerated-demo
+              rule_id: telemetry_unavailable
+            exp_annotations:
+              summary: A previously responding sandbox checkout metrics endpoint is unreachable
+  - name: sustained slow successes raise only the latency rule
+    interval: 2s
+    input_series:
+      - series: 'http_server_requests_total{service="checkout-demo-fault",environment="sandbox",route="/checkout",method="POST",status_class="2xx"}'
+        values: '0+2x18'
+      - series: 'http_server_request_duration_seconds_bucket{service="checkout-demo-fault",environment="sandbox",route="/checkout",method="POST",le="0.5"}'
+        values: '0x18'
+      - series: 'http_server_request_duration_seconds_bucket{service="checkout-demo-fault",environment="sandbox",route="/checkout",method="POST",le="1.0"}'
+        values: '0+2x18'
+      - series: 'http_server_request_duration_seconds_bucket{service="checkout-demo-fault",environment="sandbox",route="/checkout",method="POST",le="+Inf"}'
+        values: '0+2x18'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: CheckoutHighLatencyDemo
+        exp_alerts:
+          - exp_labels:
+              service: checkout-demo-fault
+              environment: sandbox
+              severity: SEV2
+              profile: accelerated-demo
+              rule_id: high_latency
+            exp_annotations:
+              summary: Synthetic checkout p95 exceeds 800 milliseconds
+      - eval_time: 30s
+        alertname: CheckoutHigh5xxDemo
+        exp_alerts: []

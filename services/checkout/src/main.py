@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import time
@@ -139,8 +140,10 @@ def create_app(settings: CheckoutSettings | None = None) -> FastAPI:
         return {"status": "ready", "version": selected.checkout_version}
 
     @application.post("/checkout", response_model=CheckoutResponse)
-    def checkout(payload: CheckoutRequest) -> CheckoutResponse:
+    async def checkout(payload: CheckoutRequest) -> CheckoutResponse:
         discount, total = calculate_total(payload, selected)
+        if selected.checkout_fault_mode == "absent_discount" and payload.sku == "demo-slow":
+            await asyncio.sleep(0.9)
         subtotal = payload.unit_price_cents * payload.quantity
         safe_log(
             selected,

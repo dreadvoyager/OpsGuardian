@@ -23,3 +23,32 @@ groups:
           rule_id: high_5xx
         annotations:
           summary: "Synthetic checkout 5xx ratio exceeds the demo threshold"
+      - alert: CheckoutHighLatencyDemo
+        expr: |
+          histogram_quantile(0.95, sum by (service, environment, le) (
+            rate(http_server_request_duration_seconds_bucket{route="/checkout",method="POST"}[20s])
+          )) > 0.8
+          and on (service, environment)
+          sum by (service, environment) (
+            increase(http_server_requests_total{route="/checkout",method="POST"}[20s])
+          ) >= 10
+        for: 5s
+        labels:
+          severity: SEV2
+          profile: accelerated-demo
+          rule_id: high_latency
+        annotations:
+          summary: "Synthetic checkout p95 exceeds 800 milliseconds"
+      - alert: CheckoutTelemetryUnavailableDemo
+        expr: |
+          up{job="checkout",fixture="fault"} == 0
+          and on (job, instance) (max_over_time(up{job="checkout",fixture="fault"}[5m]) == 1)
+        for: 6s
+        labels:
+          service: checkout-demo-fault
+          environment: sandbox
+          severity: SEV3
+          profile: accelerated-demo
+          rule_id: telemetry_unavailable
+        annotations:
+          summary: "A previously responding sandbox checkout metrics endpoint is unreachable"

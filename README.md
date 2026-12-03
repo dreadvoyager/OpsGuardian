@@ -10,7 +10,7 @@ OpsGuardian is a sandbox project for incident response, with the goal of taking 
 
 | Area | Working today | Remaining work |
 | --- | --- | --- |
-| Detection and storage | FastAPI checkout and control plane, Prometheus, Alertmanager, PostgreSQL timeline and outbox, Redis Streams relay | Add a downstream consumer and operational replay tooling |
+| Detection and storage | Sandbox rules for checkout errors, high latency, and lost telemetry. Alertmanager delivers alerts to FastAPI, and PostgreSQL and Redis Streams store and relay incident events | Add a downstream consumer and operational replay tooling |
 | Operator dashboard | React and Tailwind dashboard, service-scoped incident API, live SSE timeline with reconnect and polling fallback | Add diagnosis, patch, approval and recovery views, and shared-environment identity |
 | Evidence and diagnosis | Checkout emits structured logs and Prometheus metrics | OpenTelemetry and Loki ingestion, Grafana dashboards, deployment correlation, and grounded diagnosis |
 | Remediation and recovery | Repository CI and local security checks | Isolated Codex runner with independent patch tests, approval and release controls, recovery verification, and rollback |
@@ -108,7 +108,7 @@ docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U opsguardian -d opsgua
   < scripts/seed-local-incidents.sql
 ```
 
-Open the [local dashboard](http://127.0.0.1:8080/dashboard/) and sign in as `viewer` with the contents of `.local/dashboard-token`. The dashboard shows only the configured sandbox service. The separately mounted Alertmanager token authenticates ingestion.
+Open the [local dashboard](http://127.0.0.1:8080/dashboard/) and sign in as `viewer` with the contents of `.local/dashboard-token`. The dashboard shows only the configured sandbox service. Use the **All types**, **Errors**, **Latency**, and **Telemetry** filters above the list to filter across pages. The search box narrows the current page. Select an incident to view its timeline, then expand an event to see its type and sequence. The workspace sidebar links to Prometheus alerts and scrape targets. On mobile, use the navigation button in the header. The live indicator reports stream or polling status, and new events briefly highlight their incident row. A separate Alertmanager token authenticates ingestion.
 
 Send one warm-up fault request and wait for at least one scrape before starting paced traffic. Then send 100 failing requests using the same payload:
 
@@ -132,6 +132,20 @@ docker compose exec -T redis redis-cli XLEN opsguardian:incident-events:v1
 
 Expect one active `high_5xx` incident in `DETECTED` state on a clean demo database. Alertmanager authenticates with a sandbox-only bearer credential. A resolved monitoring alert is recorded as an inbound event and leaves incident closure to the future recovery gate.
 
+Try the other rules on the same local fixture:
+
+- **High checkout latency.** Wait for the error traffic to stop, then run the loopback command below. The explicit discount preserves HTTP 200 while the `demo-slow` fixture adds latency. A p95 above 800 ms with at least 10 requests in the 20-second window must persist for five seconds.
+- **Checkout telemetry unavailable.** After the fault fixture shows as healthy in Prometheus, stop only `checkout-fault` with the same Compose project and files used to start the demo. Wait for Prometheus to see six seconds of failed scrapes, then start `checkout-fault` again. This signal describes missing telemetry. It does not confirm an application outage.
+
+```sh
+for request in $(seq 1 24); do
+  curl --fail --silent --show-error --output /dev/null \
+    http://127.0.0.1:8002/checkout \
+    -H 'Content-Type: application/json' \
+    -d '{"sku":"demo-slow","unit_price_cents":1000,"quantity":1,"discount_percent":0}' || break
+done
+```
+
 Stop the incident demo and preserve its named volumes:
 
 ```sh
@@ -145,3 +159,4 @@ docker compose -f compose.yaml -f compose.incidents.yaml --profile fault down
 - [Threat model](docs/threat-model.md)
 - [M1 verification](evidence/tests/m1-summary.md) and [M2 ingress verification](evidence/tests/m2-ingress.md)
 - [M2 browser and relay verification](evidence/tests/m2-dashboard.md)
+- [Production readiness gates](docs/production-readiness.md)
