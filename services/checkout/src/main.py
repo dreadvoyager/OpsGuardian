@@ -3,7 +3,8 @@ import json
 import logging
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager, suppress
 from decimal import ROUND_HALF_UP, Decimal
 
 from fastapi import FastAPI, Request, Response
@@ -12,6 +13,7 @@ from pydantic import BaseModel, Field
 from starlette.responses import JSONResponse
 
 from services.checkout.src.config import CheckoutSettings, get_settings
+from services.checkout.src.log_export import CheckoutError, LogQueue, export_failures
 
 LOGGER = logging.getLogger("checkout")
 if not LOGGER.handlers:
@@ -80,7 +82,24 @@ def safe_log(settings: CheckoutSettings, **fields: object) -> None:
 
 def create_app(settings: CheckoutSettings | None = None) -> FastAPI:
     selected = settings or get_settings()
-    application = FastAPI(title="Synthetic checkout service", version=selected.checkout_version)
+    log_queue: LogQueue = asyncio.Queue(maxsize=128)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        if not selected.checkout_log_export_enabled:
+            yield
+            return
+        worker = asyncio.create_task(export_failures(log_queue))
+        try:
+            yield
+        finally:
+            worker.cancel()
+            with suppress(asyncio.CancelledError):
+                await worker
+
+    application = FastAPI(
+        title="Synthetic checkout service", version=selected.checkout_version, lifespan=lifespan
+    )
     application.mount("/metrics", make_asgi_app())
     BUILD_INFO.labels(
         service=selected.checkout_service_name,
@@ -103,6 +122,12 @@ def create_app(settings: CheckoutSettings | None = None) -> FastAPI:
             return response
         except Exception as exc:
             request_id = request.headers.get("x-request-id", str(uuid.uuid4()))[:64]
+            if selected.checkout_log_export_enabled and route == "/checkout":
+                error: CheckoutError = (
+                    "type_error" if isinstance(exc, TypeError) else "unexpected_error"
+                )
+                with suppress(asyncio.QueueFull):
+                    log_queue.put_nowait((time.time_ns(), error))
             safe_log(
                 selected,
                 level="ERROR",

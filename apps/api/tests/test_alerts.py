@@ -14,6 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from apps.api.app.alerts import Receipt, alert_engine
 from apps.api.app.config import Settings
+from apps.api.app.investigation_worker import persist_detection
 from apps.api.app.main import create_app
 
 TOKEN = "t" * 32
@@ -183,6 +184,11 @@ def test_postgres_atomic_ingress_and_concurrent_replays(
         )
     assert all(response.status_code == 202 for response in responses)
     assert sorted(response.json()["accepted"] for response in responses) == [0, 0, 0, 1]
+    with engine.connect() as connection:
+        original_number = connection.execute(
+            text("SELECT incident_number FROM incidents WHERE service_id = :id"),
+            {"id": service_id},
+        ).scalar_one()
 
     body["alerts"][0]["startsAt"] = "2026-12-03T12:02:00Z"
     assert client.post(PATH, headers=HEADERS, json=body).json()["accepted"] == 1
@@ -192,13 +198,15 @@ def test_postgres_atomic_ingress_and_concurrent_replays(
     assert client.post(PATH, headers=HEADERS, json=body).status_code == 409
 
     with engine.connect() as connection:
-        incident_id, state, version, occurrences = connection.execute(
+        incident_id, state, version, occurrences, number = connection.execute(
             text(
-                "SELECT id, state, state_version, occurrences FROM incidents WHERE service_id=:id"
+                "SELECT id, state, state_version, occurrences, incident_number "
+                "FROM incidents WHERE service_id=:id"
             ),
             {"id": service_id},
         ).one()
         assert (state, version, occurrences) == ("DETECTED", 2, 2)
+        assert number == original_number
         for query in (
             "SELECT count(*) FROM incident_events WHERE incident_id = :id",
             "SELECT count(*) FROM audit_events WHERE incident_id = :id",
@@ -209,6 +217,14 @@ def test_postgres_atomic_ingress_and_concurrent_replays(
             text("SELECT min(id) FROM incident_events WHERE incident_id = :id"),
             {"id": incident_id},
         ).scalar_one()
+        detection, update = (
+            connection.execute(
+                text("SELECT id FROM outbox WHERE aggregate_id = :id ORDER BY created_at"),
+                {"id": incident_id},
+            )
+            .scalars()
+            .all()
+        )
 
     secret = tmp_path / "viewer-token"
     secret.write_text("v" * 32, encoding="utf-8")
@@ -219,8 +235,15 @@ def test_postgres_atomic_ingress_and_concurrent_replays(
         response = client.get("/api/v1/incidents?limit=1&state=DETECTED", auth=auth)
         assert response.status_code == 200
         assert [item["id"] for item in response.json()["items"]] == [str(incident_id)]
+        reference = response.json()["items"][0]["reference"]
+        assert reference == f"INC{original_number:03d}"
+        by_ref = client.get(f"/api/v1/incidents?reference={reference}", auth=auth)
+        assert by_ref.json()["items"][0]["id"] == str(incident_id)
+        assert client.get(f"/api/v1/incidents/{reference}", auth=auth).json()["id"] == str(
+            incident_id
+        )
         path = f"/api/v1/incidents/{incident_id}/timeline"
-        investigation_path = f"/api/v1/incidents/{incident_id}/investigation"
+        investigation_path = f"/api/v1/incidents/{reference}/investigation"
         assert client.get(path + "?limit=1", auth=auth).json()["next_cursor"] == 1
         assert client.get(path + "?cursor=1", auth=auth).json()["items"][0]["seq"] == 2
         with patch("apps.api.app.incidents.monotonic", side_effect=[0, 31]):
@@ -232,8 +255,16 @@ def test_postgres_atomic_ingress_and_concurrent_replays(
         evidence_response = client.get(investigation_path, auth=auth)
         assert evidence_response.status_code == 200
         investigation = evidence_response.json()
+        assert investigation["storage"] == "on_demand"
         assert investigation["bundle"]["observations"][0]["source"] == "alertmanager"
         assert investigation["diagnosis"]["patch_eligible"] is False
+        persist_detection(engine, update)
+        persist_detection(engine, detection)
+        saved = client.get(investigation_path, auth=auth).json()
+        persist_detection(engine, detection)
+        assert saved["storage"] == "saved"
+        assert saved["bundle"]["incident_reference"] == reference
+        assert saved == client.get(investigation_path, auth=auth).json()
         monkeypatch.setenv("DASHBOARD_SERVICE", "other-unregistered-service")
         assert client.get(path, auth=auth).status_code == 404
         assert client.get(investigation_path, auth=auth).status_code == 404
@@ -255,4 +286,7 @@ def test_postgres_atomic_ingress_and_concurrent_replays(
             assert client.post(PATH, headers=HEADERS, json=alert).json()["duplicates"] == 1
             rows = client.get(f"/api/v1/incidents?rule_id={rule_id}", auth=auth).json()["items"]
             assert [(row["rule_id"], row["severity"]) for row in rows] == [(rule_id, severity)]
-        assert len(client.get("/api/v1/incidents", auth=auth).json()["items"]) == 3
+        references = {
+            item["reference"] for item in client.get("/api/v1/incidents", auth=auth).json()["items"]
+        }
+        assert len(references) == 3 and reference in references

@@ -7,13 +7,13 @@ services:
       INVESTIGATION_PROMETHEUS_ENABLED: "true"
     secrets: [alert_webhook_secret, dashboard_secret]
 
-  relay:
+  relay: &worker
     build:
       context: .
       dockerfile: docker/python.Dockerfile
     command: ["python", "-m", "apps.api.app.relay"]
     restart: unless-stopped
-    environment:
+    environment: &worker_environment
       APP_ENV: local
       DEMO_MODE: "true"
       DATABASE_URL: postgresql+psycopg://opsguardian:${POSTGRES_PASSWORD:-local-synthetic-only}@postgres:5432/opsguardian
@@ -27,6 +27,13 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+
+  investigator:
+    <<: *worker
+    command: ["python", "-m", "apps.api.app.investigation_worker"]
+    environment:
+      <<: *worker_environment
+      INVESTIGATION_PROMETHEUS_ENABLED: "true"
 
   alertmanager:
     image: prom/alertmanager:v0.28.1

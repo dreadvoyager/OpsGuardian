@@ -15,16 +15,18 @@ from pydantic import AwareDatetime, BaseModel, Field
 
 from apps.api.app.config import get_settings
 from apps.api.app.incidents import Incident, Viewer, get_incident, read_rows
+from apps.api.app.log_evidence import checkout_error_log
 
 router = APIRouter()
 MAX_METRIC_RESPONSE_BYTES = 16_384
 Missing = Literal["alert_receipt", "prometheus_sample", "correlated_logs", "verified_deployment"]
 MetricUnit = Literal["ratio", "seconds", "up"]
+ObservationID = Literal["alert", "metric", "log"]
 
 
 class Observation(BaseModel):
-    id: Literal["alert", "metric"]
-    source: Literal["alertmanager", "prometheus"]
+    id: ObservationID
+    source: Literal["alertmanager", "prometheus", "loki"]
     reference: str = Field(max_length=100)
     observed_at: AwareDatetime
     summary: str = Field(max_length=200)
@@ -35,13 +37,14 @@ class Observation(BaseModel):
 class EvidenceBundle(BaseModel):
     schema_version: Literal[1] = 1
     incident_id: UUID
+    incident_reference: str
     service: str = Field(max_length=100)
     environment: Literal["sandbox"] = "sandbox"
     rule_id: str = Field(max_length=64)
     window_start: AwareDatetime
     window_end: AwareDatetime
     base_sha: None = None
-    observations: list[Observation] = Field(max_length=2)
+    observations: list[Observation] = Field(max_length=3)
     missing: list[Missing] = Field(max_length=4)
 
 
@@ -49,7 +52,7 @@ class Diagnosis(BaseModel):
     method: Literal["rule_based"] = "rule_based"
     outcome: Literal["needs_human"] = "needs_human"
     symptom: str
-    evidence_ids: list[Literal["alert", "metric"]] = Field(max_length=2)
+    evidence_ids: list[ObservationID] = Field(max_length=3)
     reason: str
     patch_eligible: Literal[False] = False
 
@@ -58,6 +61,9 @@ class Investigation(BaseModel):
     bundle: EvidenceBundle
     bundle_sha256: str
     diagnosis: Diagnosis
+    storage: Literal["on_demand", "saved"] = "on_demand"
+    captured_at: AwareDatetime | None = None
+    captured_bundle_sha256: str | None = None
 
 
 SYMPTOMS = {
@@ -121,6 +127,11 @@ def query_prometheus(query: str, at: datetime) -> float | None:
         conn.close()
 
 
+def evidence_hash(bundle: EvidenceBundle) -> str:
+    encoded = json.dumps(bundle.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode()).hexdigest()
+
+
 def build_investigation(incident: Incident) -> Investigation:
     rows = read_rows(
         """
@@ -136,7 +147,7 @@ def build_investigation(incident: Incident) -> Investigation:
         service_id=incident.service_id,
     )
     observations: list[Observation] = []
-    missing: list[Missing] = ["correlated_logs", "verified_deployment"]
+    missing: list[Missing] = []
     symptom = SYMPTOMS.get(incident.rule_id, "A checkout incident was recorded.")
     if rows:
         observations.append(
@@ -153,8 +164,10 @@ def build_investigation(incident: Incident) -> Investigation:
 
     # Evaluate at incident creation, rather than using current health as historical evidence.
     end = incident.opened_at
+    start = end - timedelta(seconds=20)
+    settings = get_settings()
     metric = metric_query(incident.rule_id, incident.service)
-    if metric and get_settings().investigation_prometheus_enabled:
+    if metric and settings.investigation_prometheus_enabled:
         reference, query, unit = metric
         value = query_prometheus(query, end)
         if value is not None:
@@ -172,27 +185,69 @@ def build_investigation(incident: Incident) -> Investigation:
     if not any(item.id == "metric" for item in observations):
         missing.append("prometheus_sample")
 
+    sample = None
+    if (
+        settings.investigation_loki_enabled
+        and incident.service == "checkout-demo-fault"
+        and incident.rule_id == "high_5xx"
+    ):
+        sample = checkout_error_log(start, end)
+    reason = "A verified deployment revision is needed to assess a fix."
+    if sample is None:
+        missing.append("correlated_logs")
+        reason = "Correlated logs and a verified deployment revision are needed to assess a fix."
+    else:
+        observed_at, summary = sample
+        observations.append(
+            Observation(
+                id="log",
+                source="loki",
+                reference="sandbox-checkout-errors-v1",
+                observed_at=observed_at,
+                summary=summary,
+            )
+        )
+    missing.append("verified_deployment")
+
     bundle = EvidenceBundle(
         incident_id=incident.id,
+        incident_reference=incident.reference,
         service=incident.service,
         rule_id=incident.rule_id,
-        window_start=end - timedelta(seconds=20),
+        window_start=start,
         window_end=end,
         observations=observations,
         missing=missing,
     )
-    encoded = json.dumps(bundle.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
     return Investigation(
         bundle=bundle,
-        bundle_sha256=hashlib.sha256(encoded.encode()).hexdigest(),
+        bundle_sha256=evidence_hash(bundle),
         diagnosis=Diagnosis(
             symptom=symptom if rows else "The incident has no verified alert receipt.",
             evidence_ids=[item.id for item in observations],
-            reason="Correlated logs and a verified deployment revision are needed to assess a fix.",
+            reason=reason,
         ),
     )
 
 
 @router.get("/api/v1/incidents/{incident_id}/investigation")
-def get_investigation(incident_id: UUID, service: Viewer) -> Investigation:
-    return build_investigation(get_incident(incident_id, service))
+def get_investigation(incident_id: str, service: Viewer) -> Investigation:
+    incident = get_incident(incident_id, service)
+    rows = read_rows(
+        "SELECT payload, captured_at FROM incident_investigations WHERE incident_id = :id",
+        id=incident.id,
+    )
+    if not rows:
+        return build_investigation(incident)
+    row = rows[0]
+    saved = Investigation.model_validate(row["payload"])
+    bundle = saved.bundle.model_copy(update={"incident_reference": incident.reference})
+    return saved.model_copy(
+        update={
+            "storage": "saved",
+            "captured_at": row["captured_at"],
+            "bundle": bundle,
+            "bundle_sha256": evidence_hash(bundle),
+            "captured_bundle_sha256": saved.bundle_sha256,
+        }
+    )

@@ -44,6 +44,7 @@ jobs:
       - run: .venv/bin/alembic upgrade head --sql > /tmp/migration.sql
       - run: docker compose config --quiet
       - run: docker compose -f compose.yaml -f compose.incidents.yaml --profile fault config --quiet
+      - run: docker compose -f compose.yaml -f compose.incidents.yaml -f compose.logs.yaml --profile fault config --quiet
       - name: Check sandbox alert rule fixtures
         run: >-
           docker run --rm --entrypoint /bin/promtool

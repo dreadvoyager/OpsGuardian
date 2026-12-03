@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { expect, test } from '@playwright/test';
 
-const baseURL = 'http://127.0.0.1:8080';
-const checkout = 'http://127.0.0.1:8002/checkout';
+const baseURL = `http://127.0.0.1:${Number(process.env.OPSGUARDIAN_DASHBOARD_PORT || 8080)}`;
+const checkout = `http://127.0.0.1:${Number(process.env.OPSGUARDIAN_CHECKOUT_PORT || 8002)}/checkout`;
 const fixture = { sku: 'demo-widget', unit_price_cents: 1000, quantity: 2 };
 
 test.use({
@@ -64,7 +64,7 @@ test('dashboard interactions expose loading, filtering, and timeline details', a
   const type = page.getByRole('group', { name: 'Incident type' });
   await type.getByRole('button', { name: 'Errors' }).click();
   await expect(incident).toBeVisible();
-  const filter = page.getByRole('searchbox', { name: 'Filter incidents on this page' });
+  const filter = page.getByRole('searchbox', { name: 'Filter incidents or find an exact ID' });
   await filter.fill('missing synthetic value');
   await expect(incident).toHaveCount(0);
   await expect(page.getByText('No incidents match this filter.')).toBeVisible();
@@ -179,5 +179,36 @@ test('incident investigation shows sourced evidence and explains why patching is
   await expect(detail.getByText('Needs investigation · Rule-based')).toBeVisible();
   await expect(detail.getByText(/^alertmanager$/i)).toBeVisible();
   await expect(detail.getByText('Verified deployment revision', { exact: true })).toBeVisible();
+  if (process.env.OPSGUARDIAN_EXPECT_LOG_EVIDENCE === '1') {
+    expect(investigation.storage).toBe('saved');
+    expect(investigation.bundle.missing).not.toContain('correlated_logs');
+    await expect(detail.getByText(/^loki$/i)).toBeVisible();
+    await expect(detail.getByText('Checkout logged a TypeError during the incident window.')).toBeVisible();
+  }
   expect(investigation.diagnosis.patch_eligible).toBe(false);
+});
+
+test('an incident reference is displayed, searchable, and opens its saved evidence', async ({ page }) => {
+  await page.goto('/dashboard/');
+  const list = page.getByRole('region', { name: 'Incident list' });
+  const row = list.getByRole('button', { name: /High checkout error rate/ });
+  const reference = (await row.getByText(/^INC\d{3,19}$/).textContent()).trim();
+  const filter = page.getByRole('searchbox', { name: 'Filter incidents or find an exact ID' });
+  const searched = page.waitForResponse((response) =>
+    new URL(response.url()).searchParams.get('reference') === reference && response.ok()
+  );
+  await filter.fill(reference.toLowerCase());
+  await searched;
+  await expect(list.getByRole('listitem')).toHaveCount(1);
+  await row.click();
+  const detail = page.getByRole('region', { name: 'Incident details' });
+  await expect(detail.getByText(reference, { exact: true })).toBeVisible();
+  const investigation = page.waitForResponse((response) =>
+    new URL(response.url()).pathname.endsWith('/investigation') && response.ok()
+  );
+  await detail.getByText('Investigation', { exact: true }).click();
+  await expect(detail.getByText(/Saved evidence/)).toBeVisible();
+  const snapshot = await (await investigation).json();
+  expect(snapshot.bundle.incident_reference).toBe(reference);
+  expect(snapshot.captured_bundle_sha256).toMatch(/^[a-f0-9]{64}$/);
 });

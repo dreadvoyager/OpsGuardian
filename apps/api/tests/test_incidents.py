@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import SQLAlchemyError
 
 from apps.api.app.config import Settings
-from apps.api.app.incidents import stream_cursor
+from apps.api.app.incidents import format_reference, parse_reference, stream_cursor
 from apps.api.app.main import create_app
 
 AUTH = ("viewer", "v" * 32)
@@ -88,6 +88,7 @@ def test_pages_scope_rows_and_stream_resumes(viewer: TestClient) -> None:
     now = datetime.now(UTC)
     incident = {
         "id": incident_id,
+        "incident_number": 1,
         "service_id": uuid4(),
         "service": "checkout-demo-fault",
         "environment": "sandbox",
@@ -133,3 +134,14 @@ def test_unconfigured_database_fails_closed(
 ) -> None:
     monkeypatch.delenv("DATABASE_URL", raising=False)
     assert viewer.get("/api/v1/incidents", auth=AUTH).status_code == 503
+
+
+@pytest.mark.parametrize("value", ["INC000", "INC0001", "INC9223372036854775808", "INC5"])
+def test_noncanonical_or_overflowing_references_fail(viewer: TestClient, value: str) -> None:
+    assert viewer.get(f"/api/v1/incidents/{value}", auth=AUTH).status_code == 422
+    assert viewer.get(f"/api/v1/incidents?reference={value}", auth=AUTH).status_code == 422
+
+
+def test_reference_pattern_keeps_growing_past_three_digits() -> None:
+    assert format_reference(1) == "INC001"
+    assert parse_reference("INC1000") == 1_000

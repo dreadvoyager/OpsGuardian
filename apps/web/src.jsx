@@ -98,6 +98,7 @@ function IncidentRow({ incident, active, updated, select }) {
         <span className="incident-icon" data-type={incident.rule_id}><Icon size={18} aria-hidden="true" /></span>
         <span className="incident-caption">
           <span className="block break-words font-semibold">{incidentTitle(incident)}</span>
+          <span className="break-words font-mono text-sm font-semibold text-teal-800">{incident.reference}</span>
           <span className="incident-meta">{incident.service} <span aria-hidden="true">·</span> {incident.state}</span>
           <time className="incident-meta" dateTime={incident.opened_at}>{formatTime(incident.opened_at)}</time>
         </span>
@@ -196,6 +197,11 @@ function InvestigationPanel({ incidentId }) {
         </button>
       </div>}
       {result && <div className="space-y-4 pb-4">
+        <p className="text-sm text-slate-600">
+          {result.storage === 'saved' ? (
+            <>Saved evidence · <time dateTime={result.captured_at}>{formatTime(result.captured_at)}</time></>
+          ) : 'Evidence gathered on demand'}
+        </p>
         <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
           <p className="text-sm font-semibold text-amber-950">Needs investigation · Rule-based</p>
           <p className="mt-1 font-medium">{result.diagnosis.symptom}</p>
@@ -230,6 +236,14 @@ async function get(path, signal) {
   return response.json();
 }
 
+function exactReference(value) {
+  const candidate = value.trim().toUpperCase();
+  if (!/^INC[0-9]{3,19}$/.test(candidate)) return null;
+  const number = BigInt(candidate.slice(3));
+  return number > 0n && number <= 9223372036854775807n
+    && `INC${String(number).padStart(3, '0')}` === candidate ? candidate : null;
+}
+
 function App() {
   const [page, setPage] = useState(null);
   const [selected, setSelected] = useState(null);
@@ -249,8 +263,9 @@ function App() {
   const [updatedIncident, setUpdatedIncident] = useState(null);
   const detailsPanel = useRef(null);
   const search = query.trim().toLowerCase();
+  const exact = exactReference(query);
   const visibleIncidents = page?.items.filter((incident) => (
-    [incidentTitle(incident), incident.service, incident.state, incident.severity]
+    [incidentTitle(incident), incident.reference, incident.service, incident.state, incident.severity]
       .some((value) => value.toLowerCase().includes(search))
   )) ?? [];
 
@@ -300,6 +315,7 @@ function App() {
     const params = new URLSearchParams();
     if (cursor) params.set('cursor', cursor);
     if (rule) params.set('rule_id', rule);
+    if (exact) params.set('reference', exact);
     setListLoading(true);
     get(`${api}/incidents?${params}`, request.signal).then((data) => {
       if (request.signal.aborted) return;
@@ -312,7 +328,7 @@ function App() {
       if (!request.signal.aborted) setListLoading(false);
     });
     return () => request.abort();
-  }, [revision, cursor, rule]);
+  }, [revision, cursor, rule, exact]);
 
   useEffect(() => {
     if (!selected) return;
@@ -357,6 +373,11 @@ function App() {
     setListLoading(true);
   };
 
+  const changeSearch = (value) => {
+    if (exact || exactReference(value)) setCursor(null);
+    setQuery(value);
+  };
+
   return (
     <div className="workspace">
       <WorkspaceNavigation />
@@ -377,15 +398,17 @@ function App() {
               </div>
               <div className="filter-field mt-3">
                 <Search size={16} aria-hidden="true" />
-                <input aria-label="Filter incidents on this page" placeholder="Filter this page" type="search"
-                  value={query} onChange={(event) => setQuery(event.target.value)} />
-                {query && <button aria-label="Clear filter" type="button" onClick={() => setQuery('')}>
+                <input aria-label="Filter incidents or find an exact ID" placeholder="Filter or enter incident ID" type="search"
+                  value={query} onChange={(event) => changeSearch(event.target.value)} />
+                {query && <button aria-label="Clear filter" type="button" onClick={() => changeSearch('')}>
                   <X size={17} aria-hidden="true" />
                 </button>}
               </div>
             </div>
             {!page && !error && <LoadingPanel label="Loading incidents…" />}
-            {page?.items.length === 0 && <p className="p-5 text-slate-600">No incidents recorded on this page.</p>}
+            {page?.items.length === 0 && <p className="p-5 text-slate-600">
+              {exact ? 'No incident matches this ID in the current filter.' : 'No incidents recorded on this page.'}
+            </p>}
             {page?.items.length > 0 && visibleIncidents.length === 0 &&
               <p className="p-5 text-slate-600" role="status">No incidents match this filter.</p>}
             <ul className="incident-list" key={rule}>
@@ -413,6 +436,9 @@ function App() {
             </div>}
             {selected && !detail && !detailError && <LoadingPanel label="Loading timeline…" />}
             {detail && <div key={detail.id} className="detail-content p-5">
+              <p className="mb-3 font-mono text-sm font-semibold text-teal-800" aria-label="Incident reference">
+                {detail.reference}
+              </p>
               <dl className="detail-facts">
                 <div><dt>State</dt><dd>{detail.state}</dd></div>
                 <div><dt>Occurrences</dt><dd>{detail.occurrences}</dd></div>

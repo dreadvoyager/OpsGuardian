@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
@@ -19,6 +19,7 @@ AT = datetime(2026, 12, 3, tzinfo=UTC)
 def checkout() -> Incident:
     return Incident(
         id=uuid4(),
+        incident_number=1,
         service_id=uuid4(),
         service="checkout-demo-fault",
         environment="sandbox",
@@ -67,6 +68,34 @@ def test_missing_evidence_does_not_fabricate_a_sample() -> None:
     assert result.bundle.observations == []
     assert {"alert_receipt", "prometheus_sample"} <= set(result.bundle.missing)
     assert result.diagnosis.evidence_ids == []
+    assert not result.diagnosis.patch_eligible
+
+
+def test_log_evidence_is_scoped_to_checkout_errors_and_keeps_patch_gate_closed() -> None:
+    incident = checkout()
+    with (
+        patch("apps.api.app.investigation.read_rows", return_value=[]),
+        patch(
+            "apps.api.app.investigation.checkout_error_log", return_value=(AT, "Safe summary")
+        ) as logs,
+        patch(
+            "apps.api.app.investigation.get_settings",
+            return_value=Settings(app_env="test", demo_mode=True, investigation_loki_enabled=True),
+        ),
+    ):
+        result = build_investigation(incident)
+        logs.assert_called_once_with(AT - timedelta(seconds=20), AT)
+        logs.reset_mock()
+        for changes in ({"rule_id": "high_latency"}, {"service": "checkout-demo"}):
+            assert (
+                "correlated_logs"
+                in build_investigation(incident.model_copy(update=changes)).bundle.missing
+            )
+        logs.assert_not_called()
+    assert result.bundle.observations[0].source == "loki"
+    assert result.diagnosis.evidence_ids == ["log"]
+    assert "correlated_logs" not in result.bundle.missing
+    assert "verified_deployment" in result.bundle.missing
     assert not result.diagnosis.patch_eligible
 
 

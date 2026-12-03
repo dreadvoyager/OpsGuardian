@@ -1,0 +1,55 @@
+# Optional sandbox log pipeline. Use with compose.incidents.yaml and the fault profile.
+services:
+  checkout-fault:
+    environment:
+      CHECKOUT_LOG_EXPORT_ENABLED: "true"
+    networks: [log-ingest]
+
+  api:
+    environment:
+      INVESTIGATION_LOKI_ENABLED: "true"
+    networks: [log-storage]
+
+  investigator:
+    environment:
+      INVESTIGATION_LOKI_ENABLED: "true"
+    networks: [log-storage]
+
+  otel-collector:
+    image: otel/opentelemetry-collector:0.127.0@sha256:287cef2a885105ab51937a1c34af95d497b334833cb395fc0147eedf4b87c6ac
+    volumes:
+      - ./observability/otel/collector.yaml:/etc/otelcol/config.yaml:ro
+    depends_on:
+      loki:
+        condition: service_healthy
+    networks: [log-ingest, log-storage]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    restart: unless-stopped
+
+  loki:
+    image: grafana/loki:3.5.0@sha256:4c431d2e6b9b38718694b31c5d56be7c80dc69c513215fde1aeb5b02cd4e2665
+    command: ["-config.file=/etc/loki/sandbox.yaml"]
+    volumes:
+      - ./observability/loki/sandbox.yaml:/etc/loki/sandbox.yaml:ro
+    tmpfs:
+      - /loki:uid=10001,gid=10001,mode=0700,size=134217728
+    healthcheck:
+      test: ["CMD", "/busybox/wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3100/ready"]
+      interval: 3s
+      timeout: 2s
+      retries: 15
+    networks: [log-storage]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 384m
+    restart: unless-stopped
+
+networks:
+  log-ingest:
+    internal: true
+  log-storage:
+    internal: true

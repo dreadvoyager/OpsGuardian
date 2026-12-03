@@ -32,8 +32,9 @@
     <path d="M350 326V351"/>
     <path d="M470 379H496"/>
     <path d="M230 379H202"/>
-    <path class="pending" d="M350 407V437"/>
-    <path class="pending" d="M140 244V260H24V465H167"/>
+    <path d="M125 407V449H167"/>
+    <path d="M350 437V407"/>
+    <path d="M140 244V260H24V465H167"/>
     <path class="pending" d="M560 244V260H669V465H533"/>
     <path class="pending" d="M350 493V520"/>
     <path class="pending" d="M350 576V603"/>
@@ -47,8 +48,8 @@
     <text x="350" y="141" class="detail">Healthy and faulty sandbox fixtures</text>
 
     <rect x="53" y="190" width="174" height="54" rx="9" class="live"/>
-    <text x="140" y="213" class="name">Structured logs</text>
-    <text x="140" y="232" class="detail">Local container output</text>
+    <text x="140" y="213" class="name">OpenTelemetry → Loki</text>
+    <text x="140" y="232" class="detail">Scoped checkout errors</text>
     <rect x="263" y="190" width="174" height="54" rx="9" class="live"/>
     <text x="350" y="213" class="name">Prometheus</text>
     <text x="350" y="232" class="detail">Sustained high-5xx rule</text>
@@ -69,9 +70,9 @@
     <text x="579" y="375" class="name">React dashboard</text>
     <text x="579" y="394" class="detail">Scoped API and live SSE</text>
 
-    <rect x="167" y="437" width="366" height="56" rx="10" class="future"/>
-    <text x="350" y="461" class="name">Evidence and diagnosis</text>
-    <text x="350" y="480" class="detail">Redis Streams worker correlates Loki, metrics and releases</text>
+    <rect x="167" y="437" width="366" height="56" rx="10" class="live"/>
+    <text x="350" y="461" class="name">Investigation worker</text>
+    <text x="350" y="480" class="detail">Saves the first alert, metric, and log evidence</text>
     <rect x="167" y="520" width="366" height="56" rx="10" class="future"/>
     <text x="350" y="544" class="name">Isolated Codex and independent validation</text>
     <text x="350" y="563" class="detail">Propose a patch and prove the regression test</text>

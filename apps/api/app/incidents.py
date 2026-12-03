@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 from collections.abc import AsyncIterator
 from datetime import datetime
 from pathlib import Path
@@ -13,7 +14,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, computed_field
 from sqlalchemy import Engine, RowMapping, text
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
@@ -29,6 +30,7 @@ MAX_CURSOR = 2**63 - 1
 
 class Incident(BaseModel):
     id: UUID
+    incident_number: int = Field(ge=1, exclude=True)
     service_id: UUID
     service: str
     environment: str
@@ -39,6 +41,11 @@ class Incident(BaseModel):
     opened_at: datetime
     last_seen_at: datetime
     occurrences: int
+
+    @computed_field
+    @property
+    def reference(self) -> str:
+        return format_reference(self.incident_number)
 
 
 class IncidentPage(BaseModel):
@@ -108,8 +115,9 @@ def read_rows(query: str, **parameters: object) -> list[RowMapping]:
 
 
 INCIDENT_SELECT = """
-    SELECT i.id, i.service_id, s.name AS service, s.environment, i.rule_id, i.state,
-           i.state_version, i.severity, i.opened_at, i.last_seen_at, i.occurrences
+    SELECT i.id, i.incident_number, i.service_id, s.name AS service, s.environment,
+           i.rule_id, i.state, i.state_version, i.severity, i.opened_at, i.last_seen_at,
+           i.occurrences
     FROM incidents i JOIN services s ON s.id = i.service_id
     WHERE s.active AND s.environment = 'sandbox' AND s.name = :service
 """
@@ -129,6 +137,7 @@ def list_incidents(
     cursor: UUID | None = None,
     limit: PageLimit = 25,
     rule_id: RuleId | None = None,
+    reference: Annotated[str | None, Query(max_length=22)] = None,
 ) -> IncidentPage:
     if cursor is not None:
         get_incident(cursor, service)
@@ -138,6 +147,7 @@ def list_incidents(
         AND (CAST(:state AS text) IS NULL OR i.state = :state)
         AND (CAST(:service_id AS uuid) IS NULL OR i.service_id = :service_id)
         AND (CAST(:rule_id AS text) IS NULL OR i.rule_id = :rule_id)
+        AND (CAST(:number AS bigint) IS NULL OR i.incident_number = :number)
         AND (CAST(:cursor AS uuid) IS NULL OR (i.opened_at, i.id) <
              (SELECT opened_at, id FROM incidents WHERE id = :cursor))
         ORDER BY i.opened_at DESC, i.id DESC LIMIT :limit
@@ -148,14 +158,40 @@ def list_incidents(
         cursor=cursor,
         limit=limit + 1,
         rule_id=rule_id,
+        number=parse_reference(reference) if reference is not None else None,
     )
     items = [Incident.model_validate(row) for row in rows[:limit]]
     return IncidentPage(items=items, next_cursor=items[-1].id if len(rows) > limit else None)
 
 
+def format_reference(number: int) -> str:
+    return f"INC{number:03d}"
+
+
+def parse_reference(value: str) -> int:
+    if re.fullmatch(r"INC[0-9]{3,19}", value) is None:
+        raise HTTPException(422, "Invalid incident reference")
+    number = int(value[3:])
+    if not 0 < number <= MAX_CURSOR or format_reference(number) != value:
+        raise HTTPException(422, "Invalid incident reference")
+    return number
+
+
 @router.get("/api/v1/incidents/{incident_id}")
-def get_incident(incident_id: UUID, service: Viewer) -> Incident:
-    rows = read_rows(INCIDENT_SELECT + " AND i.id = :id", id=incident_id, service=service)
+def get_incident(incident_id: str | UUID, service: Viewer) -> Incident:
+    value = str(incident_id)
+    if value.startswith("INC"):
+        rows = read_rows(
+            INCIDENT_SELECT + " AND i.incident_number = :number",
+            number=parse_reference(value),
+            service=service,
+        )
+    else:
+        try:
+            parsed_id = UUID(value)
+        except ValueError:
+            raise HTTPException(422, "Invalid incident ID") from None
+        rows = read_rows(INCIDENT_SELECT + " AND i.id = :id", id=parsed_id, service=service)
     if not rows:
         raise HTTPException(404, "Incident not found")
     return Incident.model_validate(rows[0])
@@ -163,15 +199,15 @@ def get_incident(incident_id: UUID, service: Viewer) -> Incident:
 
 @router.get("/api/v1/incidents/{incident_id}/timeline")
 def get_timeline(
-    incident_id: UUID, service: Viewer, cursor: Cursor = 0, limit: PageLimit = 50
+    incident_id: str, service: Viewer, cursor: Cursor = 0, limit: PageLimit = 50
 ) -> TimelinePage:
-    get_incident(incident_id, service)
+    incident = get_incident(incident_id, service)
     rows = read_rows(
         TIMELINE_SELECT
         + """
         AND i.id = :id AND e.seq > :cursor ORDER BY e.seq LIMIT :limit
         """,
-        id=incident_id,
+        id=incident.id,
         service=service,
         cursor=cursor,
         limit=limit + 1,

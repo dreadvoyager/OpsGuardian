@@ -18,11 +18,16 @@ class Settings(BaseSettings):
     dashboard_secret_file: Path | None = None
     dashboard_service: str = "checkout-demo-fault"
     investigation_prometheus_enabled: bool = False
+    investigation_loki_enabled: bool = False
 
     @model_validator(mode="after")
     def reject_demo_mode_in_production(self) -> "Settings":
         if self.app_env == "production" and self.demo_mode:
             raise ValueError("demo mode is forbidden in production")
+        if self.investigation_loki_enabled and (
+            not self.demo_mode or self.app_env not in {"local", "test"}
+        ):
+            raise ValueError("the local Loki evidence source requires demo mode")
         return self
 
 

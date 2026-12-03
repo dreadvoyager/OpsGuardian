@@ -4,16 +4,16 @@ OpsGuardian is a sandbox project for incident response, with the goal of taking 
 
 ## Architecture and implementation status
 
-![OpsGuardian architecture. The sandbox path runs from checkout through Prometheus and Alertmanager to FastAPI, PostgreSQL, and the live dashboard. Dashed boxes show planned analysis, patch validation, approvals, and recovery.](docs/architecture/opsguardian-flow.svg)
+![OpsGuardian architecture. Prometheus and Alertmanager detect checkout incidents, and the OpenTelemetry Collector sends checkout errors to Loki. The investigation worker saves scoped evidence for the dashboard. Dashed boxes show planned deployment evidence, patch validation, approvals, and recovery.](docs/architecture/opsguardian-flow.svg)
 
-**M0–M2 are complete locally, and M3 is in progress.** A synthetic checkout failure produces a durable PostgreSQL incident and updates the dashboard without a reload. Open an incident's **Investigation** panel to see evidence from its alert receipt, a historical Prometheus sample when available, and the information needed before assessing a fix. [M2 browser and relay evidence](evidence/tests/m2-dashboard.md)
+**M0–M2 are complete locally, and M3 is in progress.** A synthetic checkout failure produces a durable PostgreSQL incident and updates the dashboard without a reload. Open its **Investigation** panel to see the alert receipt, a historical Prometheus sample, and a correlated checkout error from Loki when those sources are available. [M3 log correlation evidence](evidence/tests/m3-log-correlation.md)
 
 | Area | Working today | Remaining work |
 | --- | --- | --- |
-| Detection and storage | Sandbox rules for checkout errors, high latency, and lost telemetry. Alertmanager delivers alerts to FastAPI, and PostgreSQL and Redis Streams store and relay incident events | Add a downstream consumer and operational replay tooling |
+| Detection and storage | Sandbox rules for checkout errors, high latency, and lost telemetry. Alertmanager delivers alerts to FastAPI, and PostgreSQL and Redis Streams store and relay incident events | Add operational replay tooling and consumer lag monitoring |
 | Operator dashboard | React and Tailwind dashboard, service-scoped incident API, live SSE timeline with reconnect and polling fallback | Add diagnosis, patch, approval and recovery views, and shared-environment identity |
-| Evidence and diagnosis | Read-only investigation with a scoped alert receipt, a bounded historical Prometheus query, and a rule-based finding that lists missing evidence | Correlate OpenTelemetry/Loki logs and verified deployment revisions, persist evidence snapshots, and enable model diagnosis |
-| Remediation and recovery | Checkout patch path, size, and credential checks. A trusted test fixture independently fails on the Git base and passes after applying the checked diff | Verified isolation for live Codex candidates, downstream worker, approval and release controls, recovery verification, and rollback |
+| Evidence and diagnosis | A Redis Streams consumer saves the first bounded investigation snapshot. The scoped dashboard shows the receipt, historical Prometheus sample, and correlated checkout error when available | Verify deployment revisions and enable model diagnosis |
+| Remediation and recovery | Checkout patch path, size, and credential checks. A trusted test fixture independently fails on the Git base and passes after applying the checked diff | Verified isolation for live Codex candidates, approval and release controls, recovery verification, and rollback |
 | Delivery | Local Docker Compose and GitHub Actions workflow | Terraform sandbox deployment, live URL or verified runnable release, benchmark, and final evidence pack |
 
 The handover defines 16 functional requirements and 21 acceptance tests. The [milestone plan](PLANS.md) maps the MVP requirements and acceptance tests to delivery stages. The [evidence index](evidence/INDEX.md) tracks what has actually been verified for the challenge.
@@ -75,7 +75,7 @@ make test
 make security
 ```
 
-`make bootstrap` creates a local virtual environment and installs the development dependencies. The GitHub Actions workflow also renders migration SQL and validates both Compose configurations. The PostgreSQL integration test runs when `M2_TEST_DATABASE_URL` points to a disposable loopback database named `opsguardian_m2_test`. The revised CI workflow provisions that database and still needs a hosted run on the M2 revision. [CI workflow](.github/workflows/ci.yml)
+`make bootstrap` creates a local virtual environment and installs the development dependencies. The GitHub Actions workflow renders migration SQL, validates the Compose configurations, and provisions PostgreSQL for integration tests. To run those tests locally, set `M2_TEST_DATABASE_URL` to a disposable loopback database named `opsguardian_m2_test`. [CI workflow](.github/workflows/ci.yml)
 
 To run the browser acceptance test, start the incident demo on a clean, seeded database and leave it running before sending any fault traffic. Install frontend dependencies and Chromium with Node 22:
 
@@ -85,13 +85,15 @@ npm --prefix apps/web exec -- playwright install chromium
 make e2e
 ```
 
-With Chrome installed, use `OPSGUARDIAN_BROWSER_CHANNEL=chrome make e2e` instead of downloading Chromium. The test starts its own synthetic traffic and checks that one incident and its timeline appear in the open dashboard.
+With Chrome installed, use `OPSGUARDIAN_BROWSER_CHANNEL=chrome make e2e` instead of downloading Chromium. The test starts its own synthetic traffic and checks that one incident and its timeline appear in the open dashboard. When running the log-enabled stack below, set `OPSGUARDIAN_EXPECT_LOG_EVIDENCE=1` to verify the saved error in the dashboard too.
 
 ## Inspect an investigation
 
-Select an incident and expand **Investigation**. The dashboard builds a small evidence bundle from the service-scoped alert record and queries Prometheus at the incident's creation time. If the sample is unavailable, the panel lists it under missing evidence. The local finding describes the detected symptom, cites its evidence, and remains **Needs investigation** while application logs and a verified deployment revision are missing.
+Each incident has a reference such as `INC001`. Enter the full reference in the dashboard search box to find it across pages. References are unique within one PostgreSQL deployment and stay the same on replay. The number has at least three digits, grows after `INC999`, and can have gaps. Existing incidents are backfilled in creation order, and internal UUIDs stay valid.
 
-The local API exposes the same read-only bundle and its SHA-256 at `GET /api/v1/incidents/{id}/investigation`. No model is invoked by this endpoint. The fixture in `make test` exercises the patch policy and runs the same trusted discount check on the original source and the version with the checked fixture diff applied. Live candidate execution remains gated on verified runtime isolation.
+Select an incident and expand **Investigation**. For a high-error-rate incident, OpsGuardian looks for one matching checkout error in the 20 seconds before the incident opened. The OpenTelemetry Collector and Loki run on private Compose networks. The dashboard shows a fixed summary of the matching error. The local log store is best-effort and clears on restart. The worker saves the first evidence bundle in PostgreSQL with a capture time and checksum. Earlier snapshots keep their originally captured evidence. The panel lists missing sources and the rule-based finding stays **Needs investigation** while deployment verification is pending.
+
+The API accepts either a reference or a UUID at `GET /api/v1/incidents/{id}/investigation`, and returns the bundle and its SHA-256. The fixture in `make test` applies a checked test patch and runs the trusted discount check before and after. Live candidate execution remains gated on verified runtime isolation.
 
 ## Persist a sandbox incident
 
@@ -108,15 +110,15 @@ chmod 0444 .local/alert-webhook-token .local/dashboard-token
 The private directory is ignored by Git and excluded from image builds. The file is readable by both non-root containers through their read-only secret mounts.
 
 ```sh
-docker compose -f compose.yaml -f compose.incidents.yaml --profile fault up --build --wait
+docker compose -f compose.yaml -f compose.incidents.yaml -f compose.logs.yaml --profile fault up --build --wait
 docker compose exec -T api alembic upgrade head
 docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U opsguardian -d opsguardian \
   < scripts/seed-local-incidents.sql
 ```
 
-Open the [local dashboard](http://127.0.0.1:8080/dashboard/) and sign in as `viewer` with the contents of `.local/dashboard-token`. The dashboard shows only the configured sandbox service. Use the **All types**, **Errors**, **Latency**, and **Telemetry** filters above the list to filter across pages. The search box narrows the current page. Select an incident to view its timeline, then expand an event to see its type and sequence. The workspace sidebar links to Prometheus alerts and scrape targets. On mobile, use the navigation button in the header. The live indicator reports stream or polling status, and new events briefly highlight their incident row. A separate Alertmanager token authenticates ingestion.
+Open the [local dashboard](http://127.0.0.1:8080/dashboard/) and sign in as `viewer` with the contents of `.local/dashboard-token`. The dashboard shows only the configured sandbox service. Use the **All types**, **Errors**, **Latency**, and **Telemetry** filters above the list. Search for a full incident ID or filter the current page by other text. Select an incident to view its timeline, then expand **Investigation** to review its evidence. On mobile, use the navigation button in the header. The live indicator reports stream or polling status, and new events briefly highlight their incident row. A separate Alertmanager token authenticates ingestion.
 
-Send one warm-up fault request and wait for at least one scrape before starting paced traffic. Then send 100 failing requests using the same payload:
+To run the incident stack without log evidence, omit `-f compose.logs.yaml`. When the overlay is enabled, Compose waits for Loki before starting the collector. After startup, send one warm-up fault request and wait for at least one scrape before starting paced traffic. Then send 100 failing requests using the same payload:
 
 ```sh
 for request in $(seq 1 100); do
@@ -155,7 +157,7 @@ done
 Stop the incident demo and preserve its named volumes:
 
 ```sh
-docker compose -f compose.yaml -f compose.incidents.yaml --profile fault down
+docker compose -f compose.yaml -f compose.incidents.yaml -f compose.logs.yaml --profile fault down
 ```
 
 ## Project documentation

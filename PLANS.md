@@ -96,7 +96,9 @@ Deliverables: bounded redaction/provenance evidence bundle, diagnosis schema, fi
 
 Acceptance: AT-05–08 and AT-19; real Codex primary-scenario diff; referential integrity; red/base-green/patch; forbidden changes and escape attempts blocked.
 
-The first slice adds the scoped investigation endpoint and dashboard panel, fixed historical Prometheus queries, explicit evidence gaps, and a rule-based finding that abstains from patching. Static policy checks cover the checkout handler and a new regression test. A trusted fixture demonstrates red on the Git base and green after applying the checked diff. Verified deployment provenance, correlated logs, durable job processing, and the live isolated runner remain open.
+The scoped investigation view uses fixed historical Prometheus queries and a rule-based finding that abstains from patching. Incidents have a database-allocated `INC001` style reference. A Redis consumer uses the authoritative outbox to save one initial investigation snapshot per detection. For the high-5xx fixture, the optional OpenTelemetry and Loki stack adds a sanitized error observation matching the sandbox service and the 20-second incident window. Static policy checks cover the checkout handler and a new regression test, and a trusted fixture demonstrates red on the Git base and green after applying the checked diff. Verified deployment provenance, operational replay tooling, and the live isolated runner remain open.
+
+[Log correlation acceptance evidence](evidence/tests/m3-log-correlation.md) covers the producer, trust-boundary checks, saved snapshot, and dashboard on a separate sandbox stack.
 
 ### M4 — Review and recover (`planned`)
 
