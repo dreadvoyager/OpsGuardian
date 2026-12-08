@@ -20,6 +20,8 @@ fi
 
 umask 077
 mkdir -p -m 700 .local
+mkdir -p .local/verification
+chmod 0755 .local/verification
 for role in alert-webhook dashboard recovery-approver recovery-controller; do
   token_file=".local/$role-token"
   if [ ! -f "$token_file" ]; then

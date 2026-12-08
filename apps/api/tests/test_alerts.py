@@ -265,6 +265,10 @@ def test_postgres_atomic_ingress_and_concurrent_replays(
         assert saved["storage"] == "saved"
         assert saved["bundle"]["incident_reference"] == reference
         assert saved == client.get(investigation_path, auth=auth).json()
+        progress = client.get(f"/api/v1/incidents/{reference}", auth=auth).json()
+        assert progress["evidence_captured_at"] == saved["captured_at"]
+        assert progress["status_updated_at"] is not None
+        assert progress["recovery_status"] is None
         monkeypatch.setenv("DASHBOARD_SERVICE", "other-unregistered-service")
         assert client.get(path, auth=auth).status_code == 404
         assert client.get(investigation_path, auth=auth).status_code == 404

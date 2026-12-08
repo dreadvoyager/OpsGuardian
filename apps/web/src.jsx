@@ -2,9 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   Activity, AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, CircleDot, Clock3, ExternalLink,
-  LayoutGrid, ListFilter, LoaderCircle, Menu, Radio, RefreshCw, Search, Shield, WifiOff, X,
+  FlaskConical, LayoutGrid, ListFilter, LoaderCircle, Menu, Radio, RefreshCw, Search, Shield, WifiOff, X,
 } from 'lucide-react';
 import './style.css';
+import { VerificationPanel } from './verification.jsx';
 
 const api = '/api/v1';
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
@@ -42,6 +43,9 @@ function WorkspaceNavigation() {
         <a className="nav-link" href="/dashboard/" aria-current="page">
           <LayoutGrid size={18} aria-hidden="true" /> Incidents
         </a>
+        <a className="nav-link" href="#project-checks" onClick={() => setOpen(false)}>
+          <FlaskConical size={18} aria-hidden="true" /> Project checks
+        </a>
         <div className="nav-group">
           <p className="nav-label">Monitoring</p>
           <a className="nav-link" href="http://127.0.0.1:9090/alerts">
@@ -70,7 +74,7 @@ function LiveHeader({ online, lastUpdated, loading, refresh }) {
           Sandbox <span aria-hidden="true">·</span> {online ? 'Live updates' : 'Polling every 5s'}
         </p>
         <h1>Incidents</h1>
-        <p className="live-description">Monitor checkout alerts and trace what happened.</p>
+        <p className="live-description">Detect checkout incidents, review the evidence, approve remediation and verify recovery.</p>
         <div className="live-actions">
           <button className="action hero-action" disabled={loading} onClick={refresh}>
             {loading ? <Spinner /> : <RefreshCw size={16} aria-hidden="true" />}
@@ -100,8 +104,11 @@ function IncidentRow({ incident, active, updated, select }) {
           <span className="block break-words font-semibold">{incidentTitle(incident)}</span>
           <span className="break-words font-mono text-sm font-semibold text-teal-800">{incident.reference}</span>
           <span className="incident-meta">{incident.service} <span aria-hidden="true">·</span> {incident.state}</span>
-          <time className="incident-meta" dateTime={incident.closed_at || incident.opened_at}>
-            {incident.closed_at ? 'Closed ' : ''}{formatTime(incident.closed_at || incident.opened_at)}
+          {incident.recovery_status && incident.state !== 'ARCHIVED' &&
+            <span className="incident-stage">{recoveryStatus[incident.recovery_status]}</span>}
+          <time className="incident-meta" dateTime={incident.closed_at || incident.status_updated_at || incident.opened_at}>
+            {incident.closed_at ? 'Closed ' : 'Updated '}
+            {formatTime(incident.closed_at || incident.status_updated_at || incident.opened_at)}
           </time>
           {incident.is_fixture && <span className="incident-meta font-medium">Demo example</span>}
         </span>
@@ -248,20 +255,62 @@ const recoveryStatus = {
   failed: 'Recovery requires review',
 };
 
-function RecoveryPanel({ incident, onChange }) {
-  const [view, setView] = useState(null);
+function IncidentProgress({ incident, view, unavailable }) {
+  if (incident.state === 'ARCHIVED') return <section aria-label="Incident progress" className="incident-progress">
+    <h3 className="font-semibold">Incident progress</h3>
+    <p className="mt-2 text-sm text-slate-600">
+      {incident.is_fixture ? 'Archived demo example' : 'Archived incident'}
+      {incident.closed_at && <> · <time dateTime={incident.closed_at}>{formatTime(incident.closed_at)}</time></>}
+    </p>
+  </section>;
+
+  const status = incident.recovery_status;
+  const recovery = view?.recovery;
+  const verified = status === 'verified' && incident.state === 'RESOLVED';
+  const decision = status && status !== 'proposed';
+  const applying = status === 'deploying';
+  const applied = verified || status === 'verifying' || status === 'failed';
+  const failed = status === 'failed' || incident.state === 'ROLLBACK_REQUIRED';
+  const waiting = view?.enabled ? 'Waiting for rollout' : 'Manual review required';
+  const steps = [
+    { label: 'Detection', text: 'Alert received', kind: 'done', at: incident.opened_at },
+    { label: 'Investigation', text: incident.evidence_captured_at ? 'Evidence saved' : 'Evidence pending',
+      kind: incident.evidence_captured_at ? 'done' : 'pending', at: incident.evidence_captured_at },
+    { label: 'Approval', text: decision ? 'Granted' : status === 'proposed' ? 'Awaiting approval'
+        : view?.enabled ? 'Awaiting proposal' : 'Manual review required',
+      kind: decision ? 'done' : status === 'proposed' ? 'active' : 'pending', at: view?.approved_at },
+    { label: 'Remediation', text: applied ? 'Image rollout observed' : applying ? 'Applying approved image' : waiting,
+      kind: applied ? 'done' : applying ? 'active' : 'pending', at: recovery?.observed_at || recovery?.started_at },
+    { label: 'Resolution', text: verified ? 'Recovery verified' : failed ? 'Recovery requires review'
+        : status === 'verifying' ? 'Checking service health' : waiting,
+      kind: verified ? 'done' : failed ? 'blocked' : status === 'verifying' ? 'active' : 'pending',
+      at: recovery?.completed_at },
+  ];
+  return <section aria-label="Incident progress" className="incident-progress">
+    <h3 className="font-semibold">Incident progress</h3>
+    {unavailable && <p className="mt-2 text-sm text-slate-600">Recovery timestamps are unavailable.</p>}
+    <ol className="progress-steps">
+      {steps.map(({ label, text, kind, at }) => <li key={label} data-kind={kind}
+        aria-current={kind === 'active' ? 'step' : undefined}>
+        <span className="progress-marker" aria-hidden="true">
+          {kind === 'done' ? <CheckCircle2 size={16} /> : kind === 'blocked' ? <AlertTriangle size={16} /> : <CircleDot size={16} />}
+        </span>
+        <div className="min-w-0">
+          <p className="font-semibold">{label}</p>
+          <p className="progress-description">{text}</p>
+          {at && <time className="progress-time" dateTime={at}>{formatTime(at)}</time>}
+        </div>
+      </li>)}
+    </ol>
+  </section>;
+}
+
+function RecoveryPanel({ incident, view, onChange }) {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const path = `${api}/incidents/${encodeURIComponent(incident.id)}/recovery`;
-  useEffect(() => {
-    const request = new AbortController();
-    get(path, request.signal).then(setView).catch((reason) => {
-      if (!request.signal.aborted) setError(reason.message);
-    });
-    return () => request.abort();
-  }, [path, incident.state_version]);
 
-  if (!view?.enabled) return null;
+  if (!view?.enabled || incident.state === 'ARCHIVED') return null;
   const recovery = view.recovery;
   const approve = async (event) => {
     event.preventDefault();
@@ -278,7 +327,6 @@ function RecoveryPanel({ incident, onChange }) {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.detail || 'Approval failed');
-      setView({ enabled: true, recovery: result });
     } catch (reason) {
       setError(reason.message);
     } finally {
@@ -331,6 +379,8 @@ function App() {
   const [selected, setSelected] = useState(null);
   const [detail, setDetail] = useState(null);
   const [timeline, setTimeline] = useState(null);
+  const [recoveryView, setRecoveryView] = useState(null);
+  const [recoveryUnavailable, setRecoveryUnavailable] = useState(false);
   const [timelineCursor, setTimelineCursor] = useState(0);
   const [revision, refresh] = useState(0);
   const [online, setOnline] = useState(false);
@@ -348,7 +398,8 @@ function App() {
   const search = query.trim().toLowerCase();
   const exact = exactReference(query);
   const visibleIncidents = page?.items.filter((incident) => (
-    [incidentTitle(incident), incident.reference, incident.service, incident.state, incident.severity]
+    [incidentTitle(incident), incident.reference, incident.service, incident.state, incident.severity,
+      recoveryStatus[incident.recovery_status] ?? '']
       .some((value) => value.toLowerCase().includes(search))
   )) ?? [];
 
@@ -387,11 +438,12 @@ function App() {
     };
   }, []);
 
+  const evidencePending = Boolean(detail && !detail.closed_at && !detail.evidence_captured_at);
   useEffect(() => {
-    if (online) return;
+    if (online && !evidencePending) return;
     const timer = window.setInterval(() => refresh((value) => value + 1), 5000);
     return () => window.clearInterval(timer);
-  }, [online]);
+  }, [online, evidencePending]);
 
   useEffect(() => {
     const request = new AbortController();
@@ -435,11 +487,29 @@ function App() {
     return () => request.abort();
   }, [selected, revision, timelineCursor]);
 
+  const detailVersion = detail?.state_version;
+  useEffect(() => {
+    if (!selected || !detailVersion) return;
+    const request = new AbortController();
+    get(`${api}/incidents/${encodeURIComponent(selected)}/recovery`, request.signal).then((view) => {
+      if (request.signal.aborted) return;
+      setRecoveryView(view);
+      setRecoveryUnavailable(false);
+    }).catch(() => {
+      if (request.signal.aborted) return;
+      setRecoveryView(null);
+      setRecoveryUnavailable(true);
+    });
+    return () => request.abort();
+  }, [selected, detailVersion, revision]);
+
   const choose = (id) => {
     if (id === selected) return;
     setSelected(id);
     setDetail(null);
     setTimeline(null);
+    setRecoveryView(null);
+    setRecoveryUnavailable(false);
     setTimelineCursor(0);
     setDetailError(null);
     if (window.matchMedia('(max-width: 767px)').matches) {
@@ -551,6 +621,7 @@ function App() {
                   <dd><time dateTime={detail.closed_at}>{formatTime(detail.closed_at)}</time></dd></div>}
                 {detail.is_fixture && <div><dt>Source</dt><dd>Demo example</dd></div>}
               </dl>
+              <IncidentProgress incident={detail} view={recoveryView} unavailable={recoveryUnavailable} />
               <h3 className="mb-3 mt-6 font-semibold">Audit timeline</h3>
               <ol className="detail-timeline">
                 {timeline?.items.map((event) => <TimelineEntry key={event.id} event={event} />)}
@@ -560,11 +631,12 @@ function App() {
                 {timeline?.next_cursor && <button className="action" onClick={() => setTimelineCursor(timeline.next_cursor)}>Later events</button>}
               </div>}
               <InvestigationPanel incidentId={detail.id} />
-              {detail.rule_id === 'high_5xx' && <RecoveryPanel incident={detail}
+              {detail.rule_id === 'high_5xx' && <RecoveryPanel incident={detail} view={recoveryView}
                 onChange={() => refresh((value) => value + 1)} />}
             </div>}
           </section>
         </div>
+        <VerificationPanel formatTime={formatTime} />
       </main>
     </div>
   );

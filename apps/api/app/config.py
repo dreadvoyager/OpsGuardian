@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     investigation_loki_enabled: bool = False
     recovery_approver_secret_file: Path | None = None
     recovery_controller_secret_file: Path | None = None
+    verification_report_file: Path | None = None
 
     @model_validator(mode="after")
     def reject_demo_mode_in_production(self) -> "Settings":

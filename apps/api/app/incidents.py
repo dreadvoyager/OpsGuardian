@@ -26,6 +26,7 @@ router = APIRouter()
 dashboard_dist = Path(__file__).resolve().parents[2] / "web" / "dist"
 basic_auth = HTTPBasic(auto_error=False, realm="OpsGuardian local demo")
 MAX_CURSOR = 2**63 - 1
+RecoveryStatus = Literal["proposed", "approved", "deploying", "verifying", "verified", "failed"]
 
 
 class Incident(BaseModel):
@@ -43,6 +44,9 @@ class Incident(BaseModel):
     occurrences: int
     closed_at: datetime | None = None
     is_fixture: bool = False
+    recovery_status: RecoveryStatus | None = None
+    evidence_captured_at: datetime | None = None
+    status_updated_at: datetime | None = None
 
     @computed_field
     @property
@@ -123,8 +127,13 @@ def read_rows(query: str, **parameters: object) -> list[RowMapping]:
 INCIDENT_SELECT = """
     SELECT i.id, i.incident_number, i.service_id, s.name AS service, s.environment,
            i.rule_id, i.state, i.state_version, i.severity, i.opened_at, i.last_seen_at,
-           i.occurrences, COALESCE(i.resolved_at, i.archived_at) AS closed_at, i.is_fixture
+           i.occurrences, COALESCE(i.resolved_at, i.archived_at) AS closed_at, i.is_fixture,
+           r.status AS recovery_status, evidence.captured_at AS evidence_captured_at,
+           latest.occurred_at AS status_updated_at
     FROM incidents i JOIN services s ON s.id = i.service_id
+    LEFT JOIN local_recoveries r ON r.incident_id = i.id AND r.service_id = i.service_id
+    LEFT JOIN incident_investigations evidence ON evidence.incident_id = i.id
+    LEFT JOIN incident_events latest ON latest.incident_id = i.id AND latest.seq = i.state_version
     WHERE s.active AND s.environment = 'sandbox' AND s.name = :service
 """
 TIMELINE_SELECT = """

@@ -112,6 +112,8 @@ The local manual remediation path has a durable approval ledger, distinct sandbo
 
 The local dashboard now has separate open and closed incident queues and a service-scoped audit timeline. Local demo consolidation preserved the underlying incident and evidence records. [Queue and audit verification](evidence/tests/m4-incident-queues.md)
 
+The dashboard shows live incident progress across detection, investigation, approval, remediation, and resolution. The local verification panel displays measured check and test progress from `make test-live`. [Progress and verification evidence](evidence/tests/m4-live-progress.md)
+
 ### M5 — Hardening (`planned`)
 
 Ticket: OG-13. Dependencies: M2–M4 full local slice.

@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import patch
@@ -32,6 +33,7 @@ def viewer(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> TestClient:
         "/dashboard/",
         "/api/v1/incidents",
         "/api/v1/events",
+        "/api/v1/verification",
         "/api/v1/incidents/8ad9665d-e4ef-4ec1-9672-d6c855c72c01/investigation",
     ],
 )
@@ -145,3 +147,39 @@ def test_noncanonical_or_overflowing_references_fail(viewer: TestClient, value: 
 def test_reference_pattern_keeps_growing_past_three_digits() -> None:
     assert format_reference(1) == "INC001"
     assert parse_reference("INC1000") == 1_000
+
+
+def test_verification_shows_only_typed_local_results(viewer: TestClient, tmp_path: Path) -> None:
+    report = tmp_path / "report.json"
+    now = datetime.now(UTC).isoformat()
+    payload = {
+        "schema_version": 1,
+        "run_id": str(uuid4()),
+        "status": "running",
+        "started_at": now,
+        "updated_at": now,
+        "completed_at": None,
+        "checks": [{"name": "backend", "status": "running"}],
+        "collected": 1,
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0,
+        "tests": [
+            {"id": 1, "group": "alerts", "name": "test_deduplicates_alert", "status": "passed"}
+        ],
+    }
+    with patch(
+        "apps.api.app.verification.get_settings",
+        return_value=Settings(verification_report_file=report),
+    ):
+        assert viewer.get("/api/v1/verification", auth=AUTH).json() is None
+        report.write_text(json.dumps(payload))
+        response = viewer.get("/api/v1/verification", auth=AUTH)
+        assert response.status_code == 200
+        assert response.headers["Cache-Control"] == "no-store"
+        assert response.json()["tests"] == payload["tests"]
+        for unsafe in (json.dumps({**payload, "stdout": "private runner output"}), "x" * 131_073):
+            report.write_text(unsafe)
+            response = viewer.get("/api/v1/verification", auth=AUTH)
+            assert response.status_code == 503
+            assert "private runner output" not in response.text

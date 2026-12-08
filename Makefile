@@ -3,7 +3,7 @@ VENV := .venv
 PYTHON := $(VENV)/bin/python
 PIP := $(VENV)/bin/pip
 
-.PHONY: help bootstrap lint test migrate up down smoke demo-up demo-history demo-healthy demo-fault integration e2e security benchmark evidence
+.PHONY: help bootstrap lint test test-live migrate up down smoke demo-up demo-history demo-healthy demo-fault integration e2e security benchmark evidence
 
 help:
 	@awk 'BEGIN {FS = ":.*## "}; /^[a-zA-Z_-]+:.*## / {printf "%-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -20,6 +20,9 @@ lint: ## Run static Python checks and byte-compile source
 
 test: ## Run unit/contract tests with core coverage gate
 	$(PYTHON) -m pytest --cov --cov-report=term-missing
+
+test-live: ## Stream local verification results to the dashboard
+	$(PYTHON) scripts/test-live.py
 
 migrate: ## Apply database migrations to the configured database
 	$(VENV)/bin/alembic upgrade head

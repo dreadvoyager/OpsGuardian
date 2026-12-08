@@ -13,13 +13,19 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 
 from apps.api.app.config import get_settings
-from apps.api.app.incidents import Incident, Viewer, get_incident, read_rows, viewer_engine
+from apps.api.app.incidents import (
+    Incident,
+    RecoveryStatus,
+    Viewer,
+    get_incident,
+    read_rows,
+    viewer_engine,
+)
 from apps.api.app.recovery_health import DEADLINE_SECONDS, WINDOW_SECONDS, verified_healthy
 
 router = APIRouter()
 SERVICE = "checkout-demo-fault"
 Action = Literal["propose", "approve", "begin", "observe", "verify"]
-RecoveryStatus = Literal["proposed", "approved", "deploying", "verifying", "verified", "failed"]
 APPROVAL_SECONDS = 600
 
 
@@ -41,6 +47,7 @@ class Recovery(BaseModel):
 class RecoveryView(BaseModel):
     enabled: bool
     recovery: Recovery | None
+    approved_at: AwareDatetime | None = None
 
 
 def recovery_enabled() -> bool:
@@ -79,12 +86,25 @@ def get_recovery(incident_id: str, service: Viewer) -> RecoveryView:
     incident = get_incident(incident_id, service)
     enabled = recovery_enabled() and incident.rule_id == "high_5xx"
     rows = (
-        read_rows("SELECT * FROM local_recoveries WHERE incident_id = :id", id=incident.id)
+        read_rows(
+            """
+            SELECT r.*, (
+                SELECT max(a.timestamp) FROM audit_events a
+                WHERE a.incident_id = r.incident_id AND a.service_id = r.service_id
+                  AND a.action = 'recovery.approve' AND a.decision = 'accepted'
+            ) AS approved_at
+            FROM local_recoveries r WHERE r.incident_id = :id AND r.service_id = :service_id
+            """,
+            id=incident.id,
+            service_id=incident.service_id,
+        )
         if enabled
         else []
     )
     return RecoveryView(
-        enabled=enabled, recovery=Recovery.model_validate(rows[0]) if rows else None
+        enabled=enabled,
+        recovery=Recovery.model_validate(rows[0]) if rows else None,
+        approved_at=rows[0]["approved_at"] if rows else None,
     )
 
 

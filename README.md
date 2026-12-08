@@ -79,6 +79,8 @@ make security
 
 `make bootstrap` creates a local virtual environment and installs the development dependencies. The GitHub Actions workflow renders migration SQL, validates the Compose configurations, and provisions PostgreSQL for integration tests. To run those tests locally, set `M2_TEST_DATABASE_URL` to a disposable loopback database named `opsguardian_m2_test`. [CI workflow](.github/workflows/ci.yml)
 
+Run `make test-live` while the dashboard is running and open **Project checks** from the sidebar. It shows code style and syntax, baseline security, Python tests and coverage, and the production frontend build. Open **Individual backend tests** to see names and results grouped by suite. The panel polls every two seconds while open and records skipped integration cases when the disposable database is unavailable. Run the browser checks separately with `make e2e` against a clean demo stack. Terminal output includes the full test diagnostics.
+
 To run the browser acceptance test, start the incident demo on a clean, seeded database and leave it running before sending any fault traffic. Install frontend dependencies and Chromium with Node 22:
 
 ```sh
@@ -119,6 +121,8 @@ docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U opsguardian -d opsgua
 ```
 
 Open the [local dashboard](http://127.0.0.1:8080/dashboard/) and sign in as `viewer` with the contents of `.local/dashboard-token`. **Open incidents** shows work in progress. **Closed incidents** includes verified resolutions and archived history, with each state labeled. The **Errors**, **Latency**, and **Telemetry** filters work in either queue. A full incident ID searches both queues. Select an incident to see its audit timeline, including the actor, time, decision, and correlation ID where recorded. Expand **Investigation** to review its evidence.
+
+The selected incident’s progress shows **Detection → Investigation → Approval → Remediation → Resolution**. The queue and incident detail refresh on server events, with five-second polling when the connection drops. Recovery stays in progress until the approved image passes the health checks. Archived examples show their archive status and date. [Project objective](GOALS.md) · [Walkthrough](docs/demo.md)
 
 Run `make demo-history` after setup to add six clearly labeled archived examples. The command can be repeated safely. Live monitoring and verified recoveries retain their own audit records.
 

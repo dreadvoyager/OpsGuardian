@@ -5,7 +5,10 @@ services:
       ALERT_WEBHOOK_SECRET_FILE: /run/secrets/alert_webhook_secret
       DASHBOARD_SECRET_FILE: /run/secrets/dashboard_secret
       INVESTIGATION_PROMETHEUS_ENABLED: "true"
+      VERIFICATION_REPORT_FILE: /run/opsguardian-verification/report.json
     secrets: [alert_webhook_secret, dashboard_secret]
+    volumes:
+      - ./.local/verification:/run/opsguardian-verification:ro
 
   relay: &worker
     build:

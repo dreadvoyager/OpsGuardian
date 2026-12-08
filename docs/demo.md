@@ -10,6 +10,8 @@ Open the [dashboard](http://127.0.0.1:8080/dashboard/) and sign in as `viewer` w
 
 Use **Open incidents** for active alerts and **Closed incidents** for verified recoveries and archived history. An exact incident reference searches both queues. The audit timeline records the source or actor, timestamp, and decision. `make demo-history` adds six synthetic examples to **Closed incidents** when you want a populated demo history.
 
+Follow **Incident progress** in the details panel to see when the alert was received, evidence was saved, approval was granted, and the image rollout was observed. The resolution step shows verification while the health window is running. Open **Project checks** while `make test-live` runs in a project terminal to watch test progress separately from incident progress.
+
 ## Detect and investigate
 
 Send an omitted-discount request once to establish Prometheus samples, wait three seconds, then send a short burst. The faulty fixture should return HTTP 500. The healthy fixture on port 8000 returns a total of 2,000 cents for the same request.

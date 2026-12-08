@@ -174,7 +174,7 @@ test('incident investigation shows sourced evidence and explains why patching is
   const response = page.waitForResponse((result) =>
     new URL(result.url()).pathname.endsWith('/investigation') && result.ok()
   );
-  await page.getByText('Investigation', { exact: true }).click();
+  await page.locator('summary').getByText('Investigation', { exact: true }).click();
   const investigation = await (await response).json();
   const detail = page.getByRole('region', { name: 'Incident details' });
   const panel = detail.locator('details').filter({ has: page.getByText('Investigation', { exact: true }) });
@@ -208,7 +208,7 @@ test('an incident reference is displayed, searchable, and opens its saved eviden
   const investigation = page.waitForResponse((response) =>
     new URL(response.url()).pathname.endsWith('/investigation') && response.ok()
   );
-  await detail.getByText('Investigation', { exact: true }).click();
+  await detail.locator('summary').getByText('Investigation', { exact: true }).click();
   await expect(detail.getByText(/Saved evidence/)).toBeVisible();
   const snapshot = await (await investigation).json();
   expect(snapshot.bundle.incident_reference).toBe(reference);
@@ -242,6 +242,9 @@ test('verified manual recovery renders the resolved incident and audit timeline'
   const detail = page.getByRole('region', { name: 'Incident details' });
   await expect(detail.getByText('RESOLVED', { exact: true })).toBeVisible();
   await expect(detail.getByText('Recovery verified against the approved image and fresh checkout telemetry')).toBeVisible();
+  const progress = detail.getByRole('region', { name: 'Incident progress' });
+  await expect(progress.getByText('Recovery verified', { exact: true })).toBeVisible();
+  await expect(progress.getByText('Image rollout observed', { exact: true })).toBeVisible();
 });
 
 test('open and closed queues share reference search and display the audit actor', async ({ page }) => {
@@ -271,4 +274,59 @@ test('open and closed queues share reference search and display the audit actor'
   await expect(entry.getByText('sandbox-fixture (service)', { exact: true })).toBeVisible();
   await expect(entry.getByText('fixture', { exact: true })).toBeVisible();
   await expect(entry.getByText('Correlation ID', { exact: true })).toBeVisible();
+});
+
+test('incident progress refreshes in place when a recovery event arrives', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.EventSource = class extends window.EventSource {
+      constructor(...args) {
+        super(...args);
+        window.testIncidentStream = this;
+      }
+    };
+  });
+  const incidents = await page.request.get('/api/v1/incidents?rule_id=high_5xx&lifecycle=open');
+  const incident = (await incidents.json()).items[0];
+  const incidentPath = `/api/v1/incidents/${incident.id}`;
+  let status = 'proposed';
+  const properties = () => ({ recovery_status: status, state_version: status === 'proposed' ? 10 : 11 });
+  await page.route(/\/api\/v1\/incidents\?/, async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.items = data.items.map((item) => item.id === incident.id ? { ...item, ...properties() } : item);
+    await route.fulfill({ response, json: data });
+  });
+  await page.route(`**${incidentPath}`, (route) => route.fulfill({ json: { ...incident, ...properties() } }));
+  await page.route(`**${incidentPath}/recovery`, (route) => route.fulfill({ json: {
+    enabled: true,
+    approved_at: status === 'deploying' ? incident.opened_at : null,
+    recovery: {
+      status, image_id: `sha256:${'a'.repeat(64)}`,
+      started_at: status === 'deploying' ? incident.opened_at : null,
+      expires_at: null, observed_at: null, completed_at: null,
+    },
+  } }));
+  await page.goto('/dashboard/');
+  await expect(page.getByRole('status').filter({ hasText: 'Live updates' })).toBeVisible();
+  const row = page.getByRole('button', { name: /High checkout error rate/ });
+  await row.click();
+  const progress = page.getByRole('region', { name: 'Incident progress' });
+  await expect(progress.getByText('Awaiting approval', { exact: true })).toBeVisible();
+  status = 'deploying';
+  await page.evaluate((id) => {
+    window.testIncidentStream.dispatchEvent(new MessageEvent('incident', { data: JSON.stringify({ incident_id: id }) }));
+  }, incident.id);
+  await expect(progress.getByText('Applying approved image', { exact: true })).toBeVisible();
+  await expect(row).toContainText('Applying approved image');
+});
+
+test('project checks display recorded backend verification and test names', async ({ page }) => {
+  test.skip(process.env.OPSGUARDIAN_LIVE_CHECKS !== '1', 'requires a local test-live report');
+  await page.goto('/dashboard/#project-checks');
+  const panel = page.locator('#project-checks');
+  await expect(panel.getByText('Python tests and coverage')).toBeVisible();
+  await expect(panel.getByRole('status')).toContainText(/\d+ passed/);
+  await panel.getByText('Individual backend tests', { exact: true }).click();
+  await panel.getByText(/^alerts \(\d+\)$/i).click();
+  await expect(panel.getByText('valid alert is allowlisted and acknowledged')).toBeVisible();
 });
