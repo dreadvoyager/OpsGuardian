@@ -71,7 +71,7 @@
     <text x="125" y="394" class="detail">Outbox relay</text>
     <rect x="496" y="351" width="166" height="56" rx="10" class="live"/>
     <text x="579" y="375" class="name">React dashboard</text>
-    <text x="579" y="394" class="detail">Scoped API and live SSE</text>
+    <text x="579" y="394" class="detail">Live progress and audit</text>
 
     <rect x="167" y="437" width="366" height="56" rx="10" class="live"/>
     <text x="350" y="461" class="name">Investigation worker</text>

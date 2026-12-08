@@ -8,7 +8,7 @@ The dashboard reconnects with a PostgreSQL timeline cursor. It polls the API eve
 
 The relay publishes committed outbox rows to Redis Streams using stable outbox IDs. It marks a row published after Redis acknowledges the write. A crash between the two operations can produce a duplicate stream entry. Consumers must deduplicate by event ID. The relay retries transient Redis failures up to five times and leaves exhausted rows in PostgreSQL for inspection.
 
-The investigation consumer resolves each stream event against PostgreSQL and saves at most one initial snapshot per incident before acknowledging the event. It reclaims pending entries after 30 seconds. Existing snapshots keep their original payload and checksum. The read API shows the current incident-reference format and preserves the capture-time checksum separately. Recovery after lost stream history and operational alerting remain follow-up work.
+The investigation consumer resolves each stream event against PostgreSQL and saves at most one initial snapshot per incident before acknowledging the event. It reclaims pending entries after 30 seconds. Existing snapshots keep their original payload and checksum. The read API shows the current incident-reference format and preserves the capture-time checksum separately. After lost stream history, a sandbox operator can rebuild missing snapshots in batches of 20 from durable detections without publishing anything to Redis. General queue replay and outbox alerting remain follow-up work.
 
 ## Incident history and audit
 

@@ -33,6 +33,7 @@ def viewer(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> TestClient:
         "/dashboard/",
         "/api/v1/incidents",
         "/api/v1/events",
+        "/api/v1/incidents/INC001/export",
         "/api/v1/verification",
         "/api/v1/incidents/8ad9665d-e4ef-4ec1-9672-d6c855c72c01/investigation",
     ],

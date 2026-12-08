@@ -12,10 +12,11 @@ from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
 
-from apps.api.app.alerts import Receipt, alert_engine
+from apps.api.app.alerts import Receipt, alert_engine, digest
 from apps.api.app.config import Settings
 from apps.api.app.investigation_worker import persist_detection
 from apps.api.app.main import create_app
+from apps.api.app.replay_investigations import missing_detections
 
 TOKEN = "t" * 32
 HEADERS = {"Authorization": f"Bearer {TOKEN}"}
@@ -258,10 +259,19 @@ def test_postgres_atomic_ingress_and_concurrent_replays(
         assert investigation["storage"] == "on_demand"
         assert investigation["bundle"]["observations"][0]["source"] == "alertmanager"
         assert investigation["diagnosis"]["patch_eligible"] is False
-        persist_detection(engine, update)
-        persist_detection(engine, detection)
+        assert missing_detections(engine, service) == [detection]
+        assert missing_detections(engine, "other-unregistered-service") == []
+        assert not persist_detection(engine, update, service=service)
+        assert not persist_detection(engine, detection, service="other-unregistered-service")
+
+        def rebuild(_: int) -> bool:
+            return persist_detection(engine, detection, service=service)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            assert sorted(pool.map(rebuild, range(2))) == [False, True]
         saved = client.get(investigation_path, auth=auth).json()
-        persist_detection(engine, detection)
+        assert not persist_detection(engine, detection, service=service)
+        assert missing_detections(engine, service) == []
         assert saved["storage"] == "saved"
         assert saved["bundle"]["incident_reference"] == reference
         assert saved == client.get(investigation_path, auth=auth).json()
@@ -269,9 +279,27 @@ def test_postgres_atomic_ingress_and_concurrent_replays(
         assert progress["evidence_captured_at"] == saved["captured_at"]
         assert progress["status_updated_at"] is not None
         assert progress["recovery_status"] is None
+        exported = client.get(f"/api/v1/incidents/{reference}/export?through=1", auth=auth)
+        assert exported.status_code == 200
+        assert (
+            exported.headers["content-disposition"]
+            == f'attachment; filename="{reference}-audit.json"'
+        )
+        assert exported.headers["cache-control"] == "no-store"
+        body_export = exported.json()
+        payload = body_export["payload"]
+        assert body_export["payload_sha256"] == digest(payload)
+        assert [item["seq"] for item in payload["timeline"]["items"]] == [1]
+        assert payload["timeline"]["items"][0]["actor_id"] == "alertmanager"
+        assert payload["saved_investigation"] == saved
+        assert (
+            client.get(f"/api/v1/incidents/{reference}/export?through=3", auth=auth).status_code
+            == 422
+        )
         monkeypatch.setenv("DASHBOARD_SERVICE", "other-unregistered-service")
         assert client.get(path, auth=auth).status_code == 404
         assert client.get(investigation_path, auth=auth).status_code == 404
+        assert client.get(f"/api/v1/incidents/{reference}/export", auth=auth).status_code == 404
         assert client.get("/api/v1/incidents", auth=auth).json()["items"] == []
         with patch("apps.api.app.incidents.monotonic", side_effect=[0, 31]):
             response = client.get("/api/v1/events", auth=auth)

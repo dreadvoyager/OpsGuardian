@@ -233,12 +233,16 @@ def build_investigation(incident: Incident) -> Investigation:
 @router.get("/api/v1/incidents/{incident_id}/investigation")
 def get_investigation(incident_id: str, service: Viewer) -> Investigation:
     incident = get_incident(incident_id, service)
+    return read_saved_investigation(incident) or build_investigation(incident)
+
+
+def read_saved_investigation(incident: Incident) -> Investigation | None:
     rows = read_rows(
         "SELECT payload, captured_at FROM incident_investigations WHERE incident_id = :id",
         id=incident.id,
     )
     if not rows:
-        return build_investigation(incident)
+        return None
     row = rows[0]
     saved = Investigation.model_validate(row["payload"])
     bundle = saved.bundle.model_copy(update={"incident_reference": incident.reference})

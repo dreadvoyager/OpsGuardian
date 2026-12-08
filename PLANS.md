@@ -96,7 +96,7 @@ Deliverables: bounded redaction/provenance evidence bundle, diagnosis schema, fi
 
 Acceptance: AT-05–08 and AT-19; real Codex primary-scenario diff; referential integrity; red/base-green/patch; forbidden changes and escape attempts blocked.
 
-The scoped investigation view uses fixed historical Prometheus queries and a rule-based finding that abstains from patching. Incidents have a database-allocated `INC001` style reference. A Redis consumer uses the authoritative outbox to save one initial investigation snapshot per detection. For the high-5xx fixture, the optional OpenTelemetry and Loki stack adds a sanitized error observation matching the sandbox service and the 20-second incident window. Static policy checks cover the checkout handler and a new regression test, and a trusted fixture demonstrates red on the Git base and green after applying the checked diff. Verified deployment provenance, operational replay tooling, and the live isolated runner remain open.
+The scoped investigation view uses fixed historical Prometheus queries and a rule-based finding that abstains from patching. Incidents have a database-allocated `INC001` style reference. A Redis consumer uses the authoritative outbox to save one initial investigation snapshot per detection. For the high-5xx fixture, the optional OpenTelemetry and Loki stack adds a sanitized error observation matching the sandbox service and the 20-second incident window. Static policy checks cover the checkout handler and a new regression test, and a trusted fixture demonstrates red on the Git base and green after applying the checked diff. Verified deployment provenance and the live isolated runner remain open.
 
 [Log correlation acceptance evidence](evidence/tests/m3-log-correlation.md) covers the producer, trust-boundary checks, saved snapshot, and dashboard on a separate sandbox stack.
 
@@ -114,13 +114,15 @@ The local dashboard now has separate open and closed incident queues and a servi
 
 The dashboard shows live incident progress across detection, investigation, approval, remediation, and resolution. The local verification panel displays measured check and test progress from `make test-live`. [Progress and verification evidence](evidence/tests/m4-live-progress.md)
 
-### M5 — Hardening (`planned`)
+### M5 — Hardening (`in_progress`)
 
 Ticket: OG-13. Dependencies: M2–M4 full local slice.
 
 Deliverables: adversarial, restart, resilience, load and security suites; rate/budget limits; degraded-state UX/runbooks.
 
 Acceptance: AT-16, AT-19, core coverage target, no blocking security finding, bounded retries and visible manual fallbacks.
+
+The dashboard downloads a service-scoped audit export with bounded timeline pages, the saved investigation, and an integrity checksum. The operator can preview and rebuild missing investigation snapshots from committed detections in batches of 20. Tests exercise cross-service rejection and concurrent rebuilds. General queue replay, operational alerting, and runner escape testing remain open. [Audit and replay verification](evidence/tests/m5-audit-and-replay.md)
 
 ### M6 — Deploy and benchmark (`planned`)
 
@@ -132,6 +134,8 @@ Acceptance: AT-18, AT-20, AT-21. If authorization or capability is missing, mark
 
 A local dump and restore reproduced the resolved incident, recovery status, timeline, and schema in an isolated PostgreSQL instance. One run recorded time to detection and recovery. The broader fixture benchmark and cloud acceptance still require their own runs. [Restore evidence](evidence/tests/m6-local-restore.md)
 
+`make benchmark` now measures authenticated list and detail reads. The five-minute local workload used 10 concurrent viewers, recorded 5,961 successful requests, and met the 300 ms p95 target on both endpoints. The labeled failure study remains unverified. [Local read benchmark](evidence/metrics/local-read-benchmark.md)
+
 ### M7 — Demo and handover (`in_progress`)
 
 Dependencies: M6 or an honestly disclosed local-only result.
@@ -140,7 +144,7 @@ Deliverables: rehearsed reset-to-recovery demo, labeled fallback recording/artif
 
 Acceptance: primary path reproduced from reset. Verify the public GitHub repository contains source, commit history, `AGENTS.md`, and tests, with confidential employer code, customer data, and credentials excluded. Submit a Codex evidence pack covering all eight stages, capabilities, and models used, plus a verified live project URL or runnable release with setup instructions tested from a fresh checkout.
 
-The runnable local archive passed setup from a fresh extraction and the working local dashboard shows the resolved checkout incident. The GitHub repository is public. The recovery revision and its corrected test suite still require a published verification run. [Local release evidence](evidence/build/sandbox-release.md)
+The runnable local archive passed setup from a fresh extraction and the working local dashboard shows the resolved checkout incident. The GitHub repository is public. Final CI evidence and publication of the updated local archive remain pending. [Local release evidence](evidence/build/sandbox-release.md)
 
 ## Dependency chain
 

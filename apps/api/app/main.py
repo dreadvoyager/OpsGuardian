@@ -6,6 +6,7 @@ from sqlalchemy import create_engine, text
 from starlette.staticfiles import StaticFiles
 
 from apps.api.app.alerts import router as alert_router
+from apps.api.app.audit_export import router as export_router
 from apps.api.app.config import Settings, get_settings
 from apps.api.app.incidents import dashboard_dist
 from apps.api.app.incidents import router as incident_router
@@ -44,6 +45,7 @@ def create_app() -> FastAPI:
     application = FastAPI(title="OpsGuardian control plane", version="0.1.0")
     application.include_router(alert_router)
     application.include_router(incident_router)
+    application.include_router(export_router)
     application.include_router(investigation_router)
     application.include_router(recovery_router)
     application.include_router(verification_router)

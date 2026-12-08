@@ -245,6 +245,10 @@ test('verified manual recovery renders the resolved incident and audit timeline'
   const progress = detail.getByRole('region', { name: 'Incident progress' });
   await expect(progress.getByText('Recovery verified', { exact: true })).toBeVisible();
   await expect(progress.getByText('Image rollout observed', { exact: true })).toBeVisible();
+  const reference = await detail.getByLabel('Incident reference').textContent();
+  const download = page.waitForEvent('download');
+  await detail.getByRole('link', { name: 'Download audit JSON' }).click();
+  expect((await download).suggestedFilename()).toBe(`${reference.trim()}-audit.json`);
 });
 
 test('open and closed queues share reference search and display the audit actor', async ({ page }) => {

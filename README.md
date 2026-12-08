@@ -10,8 +10,8 @@ OpsGuardian detects synthetic checkout failures, collects evidence, and guides a
 
 | Area | Working today | Remaining work |
 | --- | --- | --- |
-| Detection and storage | Sandbox rules for checkout errors, high latency, and lost telemetry. Alertmanager delivers alerts to FastAPI, and PostgreSQL and Redis Streams store and relay incident events | Add operational replay tooling and consumer lag monitoring |
-| Operator dashboard | React and Tailwind dashboard, service-scoped incident API, live timeline, and sandbox approval and recovery panel | Add live patch review and shared-environment identity |
+| Detection and storage | Sandbox alert rules, durable incident delivery, and bounded restoration of missing investigation snapshots | Add general queue replay and consumer lag monitoring |
+| Operator dashboard | React and Tailwind dashboard, live incident stages, downloadable audit, and sandbox approval and recovery panel | Add live patch review and shared-environment identity |
 | Evidence and diagnosis | A Redis Streams consumer saves the first bounded investigation snapshot. The scoped dashboard shows the receipt, historical Prometheus sample, and correlated checkout error when available | Verify deployment revisions and enable model diagnosis |
 | Remediation and recovery | Trusted red-to-green patch test fixture. The manual recovery path requires a one-use, exact-image sandbox approval before rollout and checks health before resolving the incident | Isolated live Codex candidates, protected hosted release, and executed rollback |
 | Delivery | Local Docker Compose demo and GitHub Actions workflow | Verify a hosted sandbox, provider controls, and the full acceptance matrix |
@@ -124,6 +124,12 @@ Open the [local dashboard](http://127.0.0.1:8080/dashboard/) and sign in as `vie
 
 The selected incident’s progress shows **Detection → Investigation → Approval → Remediation → Resolution**. The queue and incident detail refresh on server events, with five-second polling when the connection drops. Recovery stays in progress until the approved image passes the health checks. Archived examples show their archive status and date. [Project objective](GOALS.md) · [Walkthrough](docs/demo.md)
 
+Use **Download audit JSON** to save the selected incident, its audit timeline, and its saved investigation. The file includes a SHA-256 checksum of the exported payload. Each request includes up to 100 timeline entries. If `timeline.next_cursor` is set, request the next page with `cursor` set to that value and `through` set to `through_state_version` to keep the timeline cutoff stable.
+
+If a queue outage leaves gaps in saved investigations, run `make demo-replay` to preview up to 20 committed detections for the local sandbox service. Run `make demo-replay-apply` to rebuild those missing snapshots. A repeated run keeps existing snapshots and does not publish queue messages or trigger remediation.
+
+With the local dashboard running and at least one recorded incident, `make benchmark` measures authenticated list and detail reads from 10 viewers over five minutes. It prints p50, p95, maximum latency, and failures, and saves the raw timings under `.local/benchmarks/`. The labeled failure benchmark remains a separate milestone.
+
 Run `make demo-history` after setup to add six clearly labeled archived examples. The command can be repeated safely. Live monitoring and verified recoveries retain their own audit records.
 
 To run the incident stack without log evidence, omit `-f compose.logs.yaml`. When the overlay is enabled, Compose waits for Loki before starting the collector. After startup, send one warm-up fault request and wait for at least one scrape before starting paced traffic. Then send 100 failing requests using the same payload:
@@ -176,3 +182,5 @@ docker compose -f compose.yaml -f compose.incidents.yaml -f compose.logs.yaml --
 - [M1 verification](evidence/tests/m1-summary.md) and [M2 ingress verification](evidence/tests/m2-ingress.md)
 - [M2 browser and relay verification](evidence/tests/m2-dashboard.md)
 - [Production readiness gates](docs/production-readiness.md)
+- [Local acceptance status and known limitations](docs/known-limitations.md)
+- [PostgreSQL data model](docs/architecture/data-model.md) and [local operations runbook](docs/runbooks/local-operations.md)

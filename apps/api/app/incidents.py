@@ -235,15 +235,22 @@ def get_timeline(
     incident_id: str, service: Viewer, cursor: Cursor = 0, limit: PageLimit = 50
 ) -> TimelinePage:
     incident = get_incident(incident_id, service)
+    return read_timeline(incident, service, cursor, limit, incident.state_version)
+
+
+def read_timeline(
+    incident: Incident, service: str, cursor: int, limit: int, through: int
+) -> TimelinePage:
     rows = read_rows(
         AUDIT_TIMELINE_SELECT
         + """
-        AND i.id = :id AND e.seq > :cursor ORDER BY e.seq LIMIT :limit
+        AND i.id = :id AND e.seq > :cursor AND e.seq <= :through ORDER BY e.seq LIMIT :limit
         """,
         id=incident.id,
         service=service,
         cursor=cursor,
         limit=limit + 1,
+        through=through,
     )
     items = [TimelineEvent.model_validate(row) for row in rows[:limit]]
     return TimelinePage(items=items, next_cursor=items[-1].seq if len(rows) > limit else None)

@@ -18,6 +18,17 @@ if [ "${1:-}" = history ]; then
   exit
 fi
 
+case "${1:-}" in
+  replay)
+    demo exec -T api python -m apps.api.app.replay_investigations
+    exit
+    ;;
+  replay-apply)
+    demo exec -T api python -m apps.api.app.replay_investigations --apply
+    exit
+    ;;
+esac
+
 umask 077
 mkdir -p -m 700 .local
 mkdir -p .local/verification

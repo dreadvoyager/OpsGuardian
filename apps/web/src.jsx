@@ -622,7 +622,12 @@ function App() {
                 {detail.is_fixture && <div><dt>Source</dt><dd>Demo example</dd></div>}
               </dl>
               <IncidentProgress incident={detail} view={recoveryView} unavailable={recoveryUnavailable} />
-              <h3 className="mb-3 mt-6 font-semibold">Audit timeline</h3>
+              <div className="mb-3 mt-6 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-semibold">Audit timeline</h3>
+                <a className="action" href={`${api}/incidents/${encodeURIComponent(detail.reference)}/export`} download>
+                  Download audit JSON
+                </a>
+              </div>
               <ol className="detail-timeline">
                 {timeline?.items.map((event) => <TimelineEntry key={event.id} event={event} />)}
               </ol>

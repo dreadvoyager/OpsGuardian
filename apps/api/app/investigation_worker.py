@@ -22,7 +22,7 @@ GROUP = "incident-investigations-v1"
 LOGGER = logging.getLogger("opsguardian.investigations")
 
 
-def persist_detection(engine: Engine, event_id: UUID) -> None:
+def persist_detection(engine: Engine, event_id: UUID, *, service: str | None = None) -> bool:
     with engine.connect() as db:
         target = db.execute(
             text("""
@@ -31,31 +31,41 @@ def persist_detection(engine: Engine, event_id: UUID) -> None:
                 LEFT JOIN incident_investigations snapshot ON snapshot.incident_id = i.id
                 WHERE o.id = :id AND o.event_type = 'incident.detected'
                   AND s.active AND s.environment = 'sandbox' AND snapshot.incident_id IS NULL
+                  AND (CAST(:service AS text) IS NULL OR s.name = :service)
             """),
-            {"id": event_id},
+            {"id": event_id, "service": service},
         ).one_or_none()
     if target is None:
-        return
+        return False
     try:
         incident = get_incident(target.id, target.name)
     except HTTPException as error:
         if error.status_code == 404:
-            return
+            return False
         raise
     snapshot = build_investigation(incident)
     with engine.begin() as db:
-        db.execute(
+        inserted = db.execute(
             text("""
                 INSERT INTO incident_investigations (incident_id, outbox_id, payload)
                 VALUES (:incident_id, :event_id, CAST(:payload AS jsonb))
-                ON CONFLICT (incident_id) DO NOTHING
+                ON CONFLICT DO NOTHING
+                RETURNING incident_id
             """),
             {
                 "incident_id": incident.id,
                 "event_id": event_id,
                 "payload": snapshot.model_dump_json(),
             },
-        )
+        ).scalar_one_or_none()
+        if inserted is None:
+            owner = db.execute(
+                text("SELECT incident_id FROM incident_investigations WHERE outbox_id = :id"),
+                {"id": event_id},
+            ).scalar_one_or_none()
+            if owner is not None and owner != incident.id:
+                raise HTTPException(409, "Investigation event belongs to another incident")
+    return inserted is not None
 
 
 def process_entry(engine: Engine, redis: Redis, stream_id: str, message: Mapping[str, str]) -> None:

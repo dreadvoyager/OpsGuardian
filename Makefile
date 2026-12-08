@@ -3,7 +3,7 @@ VENV := .venv
 PYTHON := $(VENV)/bin/python
 PIP := $(VENV)/bin/pip
 
-.PHONY: help bootstrap lint test test-live migrate up down smoke demo-up demo-history demo-healthy demo-fault integration e2e security benchmark evidence
+.PHONY: help bootstrap lint test test-live migrate up down smoke demo-up demo-history demo-replay demo-replay-apply demo-healthy demo-fault integration e2e security benchmark evidence
 
 help:
 	@awk 'BEGIN {FS = ":.*## "}; /^[a-zA-Z_-]+:.*## / {printf "%-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -42,6 +42,12 @@ demo-up: ## Start the local incident and manual recovery demo with synthetic dat
 demo-history: ## Add six labeled examples to the closed sandbox incident queue
 	sh scripts/demo-up.sh history
 
+demo-replay: ## Preview a batch of missing investigation snapshots in the sandbox
+	sh scripts/demo-up.sh replay
+
+demo-replay-apply: ## Rebuild a batch of missing snapshots from committed detections
+	sh scripts/demo-up.sh replay-apply
+
 demo-healthy: ## Start healthy deterministic checkout fixture
 	docker compose up -d --build checkout prometheus
 
@@ -57,8 +63,8 @@ e2e: ## Run the live dashboard browser test against a clean, seeded demo stack
 security: ## Run baseline repository secret and unsafe-default checks
 	./scripts/security-baseline.sh
 
-benchmark: ## Run labeled incident benchmarks (planned M6)
-	@echo "Benchmark is unavailable before the P0 lifecycle exists"; exit 2
+benchmark: ## Measure authenticated local incident list and detail latency
+	$(PYTHON) scripts/benchmark-reads.py
 
 evidence: ## Print the evidence index; evidence generation occurs in verified commands
 	@sed -n '1,240p' evidence/INDEX.md

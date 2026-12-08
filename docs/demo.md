@@ -12,6 +12,8 @@ Use **Open incidents** for active alerts and **Closed incidents** for verified r
 
 Follow **Incident progress** in the details panel to see when the alert was received, evidence was saved, approval was granted, and the image rollout was observed. The resolution step shows verification while the health window is running. Open **Project checks** while `make test-live` runs in a project terminal to watch test progress separately from incident progress.
 
+Use **Download audit JSON** to keep the recorded decisions and saved investigation with your demo evidence. If a prior queue outage left missing snapshots, preview candidates with `make demo-replay`, then apply the bounded repair with `make demo-replay-apply`.
+
 ## Detect and investigate
 
 Send an omitted-discount request once to establish Prometheus samples, wait three seconds, then send a short burst. The faulty fixture should return HTTP 500. The healthy fixture on port 8000 returns a total of 2,000 cents for the same request.
